@@ -21,6 +21,7 @@ import (
 type ScanOptions struct {
 	TargetDir    string
 	Pattern      string
+	ConfigPath   string
 	IncludeTests bool
 	Fast         bool // Skip compiler -gcflags=-m=2 escape build for sub-100ms CI/pre-commit scans
 }
@@ -97,13 +98,22 @@ func Scan(ctx context.Context, opts ScanOptions) (*model.ScanReport, error) {
 	if memLimitFinding := checkContainerMemLimit(pkgs, absDir, snippets); memLimitFinding != nil {
 		findings = append(findings, *memLimitFinding)
 	}
+	if raceFinding := checkDockerfileRaceFlag(absDir, snippets); raceFinding != nil {
+		findings = append(findings, *raceFinding)
+	}
+
+	cfg, cfgErr := LoadConfig(absDir, opts.ConfigPath)
+	if cfgErr != nil {
+		report.Errors = append(report.Errors, cfgErr.Error())
+	}
+	filteredFindings, suppressed := ApplyFilters(findings, cfg)
 
 	report.Escapes = escapes
 	report.PaddingIssues = paddingIssues
 	report.StructLayouts = allLayouts
 	report.GoroutineSpawns = spawns
-	report.Findings = findings
-	report.Summary = buildScanSummary(escapes, paddingIssues, spawns, findings, analyzedPkgs, time.Since(start))
+	report.Findings = filteredFindings
+	report.Summary = buildScanSummary(escapes, paddingIssues, spawns, filteredFindings, suppressed, analyzedPkgs, time.Since(start))
 
 	return report, nil
 }
@@ -113,6 +123,7 @@ func buildScanSummary(
 	padding []model.PaddingIssue,
 	spawns []model.GoroutineSpawn,
 	findings []model.Finding,
+	suppressed int,
 	analyzedPkgs int,
 	elapsed time.Duration,
 ) model.ScanSummary {
@@ -142,6 +153,7 @@ func buildScanSummary(
 		TotalSavedBytes:      totalSaved,
 		TotalGoroutineSpawns: len(spawns),
 		TotalFindings:        len(findings),
+		SuppressedCount:      suppressed,
 		FindingsBySeverity:   sevCounts,
 		AnalyzedPackages:     analyzedPkgs,
 		DurationMS:           elapsed.Milliseconds(),
@@ -224,4 +236,51 @@ func hasProgrammaticMemLimit(pkgs []*packages.Package) bool {
 		}
 	}
 	return false
+}
+
+func checkDockerfileRaceFlag(absDir string, snippets *SnippetReader) *model.Finding {
+	dockerfilePath := filepath.Join(absDir, "Dockerfile")
+	data, err := os.ReadFile(dockerfilePath)
+	if err != nil {
+		return nil
+	}
+
+	lines := strings.Split(string(data), "\n")
+	inGoBuild := false
+	for i, rawLine := range lines {
+		trimmed := strings.TrimSpace(rawLine)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			inGoBuild = false
+			continue
+		}
+		if idx := strings.IndexByte(trimmed, '#'); idx >= 0 {
+			trimmed = strings.TrimSpace(trimmed[:idx])
+		}
+		hasBuild := strings.Contains(trimmed, "go build") || strings.Contains(trimmed, "go install")
+		hasRace := false
+		for _, tok := range strings.Fields(trimmed) {
+			if tok == "-race" || strings.HasPrefix(tok, "-race=") {
+				hasRace = true
+				break
+			}
+		}
+		if (hasBuild || inGoBuild) && hasRace {
+			line := i + 1
+			return &model.Finding{
+				RuleID:     "OOM_RACE_FLAG_IN_DOCKERFILE",
+				Severity:   "high",
+				Category:   "memory",
+				Title:      "Production Dockerfile builds Go binary with -race",
+				Message:    "Building a production container image with `go build -race` enables ThreadSanitizer shadow memory in C heap, inflating RSS by 5x-10x and causing container OOM (exit 137) outside Go's GC/GOMEMLIMIT.",
+				Suggestion: "Remove `-race` from production Dockerfile build commands; restrict `-race` to CI/test stages only.",
+				Package:    "container",
+				File:       dockerfilePath,
+				RelFile:    "Dockerfile",
+				Line:       line,
+				Snippet:    snippets.Read(dockerfilePath, line, 3),
+			}
+		}
+		inGoBuild = strings.HasSuffix(trimmed, "\\") && (hasBuild || inGoBuild)
+	}
+	return nil
 }

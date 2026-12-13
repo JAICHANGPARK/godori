@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"bytes"
 	"context"
 	"net/http"
 	httppprof "net/http/pprof"
@@ -139,5 +140,85 @@ func TestParseByteSizeAndOOMRisk(t *testing.T) {
 	diffRisk := EvaluateDiffOOMRisk(diff, 500*1024*1024)
 	if diffRisk == nil || diffRisk.Level != "critical" || diffRisk.EstimatedOOMSeconds <= 0 {
 		t.Fatalf("expected critical diff OOMRisk with ETA, got %+v", diffRisk)
+	}
+}
+
+func TestComputePprofTrendMonotonicVsOscillating(t *testing.T) {
+	mkSnap := func(heapInuse uint64) *model.PprofReport {
+		return &model.PprofReport{
+			Source:          "http://localhost:6060/debug/pprof",
+			TotalInuseBytes: int64(heapInuse),
+			MemBlocks:       &model.RuntimeMemBlocks{HeapInuse: heapInuse},
+		}
+	}
+
+	// Monotonic growth: 100MB -> 150MB -> 200MB -> 250MB -> 300MB (10s interval)
+	mono := []*model.PprofReport{
+		mkSnap(100 << 20),
+		mkSnap(150 << 20),
+		mkSnap(200 << 20),
+		mkSnap(250 << 20),
+		mkSnap(300 << 20),
+	}
+	monoDiff := ComputePprofTrend(mono, 10*time.Second, 512<<20)
+	if monoDiff.OOMRisk == nil || !monoDiff.OOMRisk.MonotonicGrowth || monoDiff.OOMRisk.TrendConfidence != "high" {
+		t.Fatalf("expected monotonic high-confidence trend, got %+v", monoDiff.OOMRisk)
+	}
+	if monoDiff.OOMRisk.EstimatedOOMSeconds <= 0 || monoDiff.OOMRisk.Level != "critical" {
+		t.Fatalf("expected critical ETA on monotonic leak, got %+v", monoDiff.OOMRisk)
+	}
+
+	// Oscillating spike: 100MB -> 220MB -> 110MB -> 210MB -> 105MB (should stay low confidence)
+	osc := []*model.PprofReport{
+		mkSnap(100 << 20),
+		mkSnap(220 << 20),
+		mkSnap(110 << 20),
+		mkSnap(210 << 20),
+		mkSnap(105 << 20),
+	}
+	oscDiff := ComputePprofTrend(osc, 10*time.Second, 512<<20)
+	if oscDiff.OOMRisk == nil || oscDiff.OOMRisk.MonotonicGrowth || oscDiff.OOMRisk.TrendConfidence != "low" {
+		t.Fatalf("expected low-confidence non-monotonic trend, got %+v", oscDiff.OOMRisk)
+	}
+	if oscDiff.OOMRisk.EstimatedOOMSeconds != 0 {
+		t.Fatalf("expected no OOM ETA on oscillating traffic, got %.1fs", oscDiff.OOMRisk.EstimatedOOMSeconds)
+	}
+}
+
+func TestSaveLivePprofDumpAndOfflineRoundTrip(t *testing.T) {
+	var heapBuf bytes.Buffer
+	if err := pprof.WriteHeapProfile(&heapBuf); err != nil {
+		t.Fatalf("WriteHeapProfile: %v", err)
+	}
+	var gBuf bytes.Buffer
+	if prof := pprof.Lookup("goroutine"); prof != nil {
+		if err := prof.WriteTo(&gBuf, 2); err != nil {
+			t.Fatalf("WriteTo goroutine: %v", err)
+		}
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/debug/pprof/heap":
+			_, _ = w.Write(heapBuf.Bytes())
+		case "/debug/pprof/goroutine":
+			_, _ = w.Write(gBuf.Bytes())
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dumpDir := t.TempDir()
+	hp, gp, err := SaveLivePprofDump(context.Background(), srv.URL, dumpDir, true)
+	if err != nil {
+		t.Fatalf("SaveLivePprofDump: %v", err)
+	}
+	rep, err := AnalyzeOfflinePprof(hp, gp)
+	if err != nil {
+		t.Fatalf("AnalyzeOfflinePprof: %v", err)
+	}
+	if rep.TotalGoroutines == 0 {
+		t.Fatalf("expected non-zero goroutines parsed from saved dump")
 	}
 }

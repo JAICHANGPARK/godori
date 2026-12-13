@@ -17,9 +17,11 @@ import (
 type Format string
 
 const (
-	FormatText Format = "text"
-	FormatJSON Format = "json"
-	FormatMD   Format = "md"
+	FormatText   Format = "text"
+	FormatJSON   Format = "json"
+	FormatMD     Format = "md"
+	FormatSARIF  Format = "sarif"
+	FormatGitHub Format = "github"
 )
 
 // ParseFormat validates and normalizes a format string.
@@ -31,8 +33,12 @@ func ParseFormat(s string) (Format, error) {
 		return FormatJSON, nil
 	case "md", "markdown":
 		return FormatMD, nil
+	case "sarif":
+		return FormatSARIF, nil
+	case "github", "gha", "github-actions":
+		return FormatGitHub, nil
 	default:
-		return "", fmt.Errorf("unsupported format %q (expected text, json, or md)", s)
+		return "", fmt.Errorf("unsupported format %q (expected text, json, md, sarif, or github)", s)
 	}
 }
 
@@ -60,6 +66,10 @@ func WriteScanReportWithLang(w io.Writer, r *model.ScanReport, f Format, lang i1
 		return WriteJSON(w, r)
 	case FormatMD:
 		return writeScanMarkdown(w, r, lang)
+	case FormatSARIF:
+		return writeScanSARIF(w, r, lang)
+	case FormatGitHub:
+		return writeScanGitHub(w, r, lang)
 	default:
 		return writeScanText(w, r, lang)
 	}
@@ -561,10 +571,14 @@ func writeOOMRiskText(w io.Writer, risk *model.OOMRiskAssessment) {
 		line += fmt.Sprintf(" | GC CPU: %.2f%%", risk.GCCPUFraction*100)
 	}
 	fmt.Fprintln(w, line)
-	if risk.GrowthBytesPerSec != 0 {
+	if risk.GrowthBytesPerSec != 0 || risk.SampleCount > 2 {
 		growthLine := fmt.Sprintf("  Growth: %s/s", HumanBytes(int64(risk.GrowthBytesPerSec)))
 		if risk.EstimatedOOMSeconds > 0 {
 			growthLine += fmt.Sprintf(" | Estimated OOM ETA: %s", HumanDurationSeconds(risk.EstimatedOOMSeconds))
+		}
+		if risk.SampleCount > 2 {
+			growthLine += fmt.Sprintf(" | Samples: %d | Monotonic: %v | Confidence: %s",
+				risk.SampleCount, risk.MonotonicGrowth, cmp.Or(risk.TrendConfidence, "low"))
 		}
 		fmt.Fprintln(w, growthLine)
 	}
@@ -587,10 +601,14 @@ func writeOOMRiskMarkdown(w io.Writer, risk *model.OOMRiskAssessment) {
 		fmt.Fprintf(w, " | **GC CPU**: %.2f%%", risk.GCCPUFraction*100)
 	}
 	fmt.Fprintln(w)
-	if risk.GrowthBytesPerSec != 0 {
+	if risk.GrowthBytesPerSec != 0 || risk.SampleCount > 2 {
 		fmt.Fprintf(w, "- **Growth Rate**: %s/s", HumanBytes(int64(risk.GrowthBytesPerSec)))
 		if risk.EstimatedOOMSeconds > 0 {
 			fmt.Fprintf(w, " | **Estimated OOM ETA**: %s", HumanDurationSeconds(risk.EstimatedOOMSeconds))
+		}
+		if risk.SampleCount > 2 {
+			fmt.Fprintf(w, " | **Samples**: %d | **Monotonic**: %v | **Confidence**: `%s`",
+				risk.SampleCount, risk.MonotonicGrowth, cmp.Or(risk.TrendConfidence, "low"))
 		}
 		fmt.Fprintln(w)
 	}
@@ -640,4 +658,54 @@ func sortedMapKeys(m map[string]int) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+func writeScanGitHub(w io.Writer, r *model.ScanReport, lang i18n.Lang) error {
+	if r == nil {
+		return nil
+	}
+	findings := localizeFindings(lang, r.Findings)
+	for _, f := range findings {
+		level := "notice"
+		switch f.Severity {
+		case "high":
+			level = "error"
+		case "medium":
+			level = "warning"
+		}
+		file := f.RelFile
+		if file == "" {
+			file = f.File
+		}
+		line := f.Line
+		if line <= 0 {
+			line = 1
+		}
+		title := fmt.Sprintf("[%s] %s", f.RuleID, f.Title)
+		msg := f.Message
+		if f.Suggestion != "" {
+			msg += " Fix: " + f.Suggestion
+		}
+		_, err := fmt.Fprintf(w, "::%s file=%s,line=%d,title=%s::%s\n",
+			level,
+			escapeGHAProperty(file),
+			line,
+			escapeGHAProperty(title),
+			escapeGHAData(msg),
+		)
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func escapeGHAData(s string) string {
+	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	return r.Replace(s)
+}
+
+func escapeGHAProperty(s string) string {
+	r := strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+	return r.Replace(s)
 }

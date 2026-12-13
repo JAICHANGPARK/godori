@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
+	"github.com/JAICHANGPARK/godori/internal/fixer"
 	"github.com/JAICHANGPARK/godori/internal/format"
+	"github.com/JAICHANGPARK/godori/internal/guidelines"
 	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 )
@@ -66,30 +69,50 @@ type goroutineRow struct {
 	spawn     model.GoroutineSpawn
 }
 
+var spinnerFrames = []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"}
+
+type spinnerTickMsg time.Time
+
+func spinnerTickCmd() tea.Cmd {
+	return tea.Tick(100*time.Millisecond, func(t time.Time) tea.Msg {
+		return spinnerTickMsg(t)
+	})
+}
+
+type fixPreviewDoneMsg struct {
+	Diff string
+	Err  error
+}
+
 // Model is the Bubble Tea model for local project analysis.
+// Fields are ordered by alignment/size for zero padding waste.
 type Model struct {
-	ctx       context.Context
-	targetDir string
-	pattern   string
-
-	width  int
-	height int
-
-	activeTab int
-	scanErr   error
-	benchErr  error
-
+	ctx         context.Context
 	report      *model.ScanReport
 	benchReport *model.BenchReport
+	scanErr     error
+	benchErr    error
+	fixErr      error
+	targetDir   string
+	pattern     string
+	filter      string
+	sevFilter   string
+	fixDiff     string
+	lang        i18n.Lang
 
-	filter string
-
-	lang    i18n.Lang
-	cursors [5]int
+	width        int
+	height       int
+	activeTab    int
+	detailScroll int
+	spinnerIdx   int
+	cursors      [5]int
 
 	scanning  bool
 	benching  bool
+	fixing    bool
 	filtering bool
+	showHelp  bool
+	showGuide bool
 }
 
 // NewProjectModel constructs a Model for the given target directory and Go package pattern.
@@ -119,13 +142,13 @@ func RunProjectTUI(ctx context.Context, targetDir, pattern string) error {
 // RunProjectTUIWithLang launches the interactive project analyzer TUI with a chosen language.
 func RunProjectTUIWithLang(ctx context.Context, targetDir, pattern string, lang i18n.Lang) error {
 	m := NewProjectModelWithLang(ctx, targetDir, pattern, lang)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx))
 	_, err := p.Run()
 	return err
 }
 
 func (m Model) Init() tea.Cmd {
-	return m.runScanCmd()
+	return tea.Batch(m.runScanCmd(), spinnerTickCmd())
 }
 
 func (m Model) runScanCmd() tea.Cmd {
@@ -150,11 +173,32 @@ func (m Model) runBenchCmd() tea.Cmd {
 	}
 }
 
+func (m Model) runFixPreviewCmd() tea.Cmd {
+	return func() tea.Msg {
+		rep, err := fixer.FixPadding(m.ctx, fixer.FixOptions{
+			TargetDir: m.targetDir,
+			Pattern:   m.pattern,
+			DryRun:    true,
+		})
+		if err != nil {
+			return fixPreviewDoneMsg{Err: err}
+		}
+		return fixPreviewDoneMsg{Diff: rep.Diff}
+	}
+}
+
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = max(60, msg.Width)
 		m.height = max(20, msg.Height)
+		return m, nil
+
+	case spinnerTickMsg:
+		if m.scanning || m.benching || m.fixing {
+			m.spinnerIdx = (m.spinnerIdx + 1) % len(spinnerFrames)
+			return m, spinnerTickCmd()
+		}
 		return m, nil
 
 	case ScanDoneMsg:
@@ -163,6 +207,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Report != nil {
 			m.report = msg.Report
 		}
+		m.detailScroll = 0
 		m.clampCursor()
 		return m, nil
 
@@ -172,25 +217,51 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Report != nil {
 			m.benchReport = msg.Report
 		}
+		m.detailScroll = 0
 		return m, nil
+
+	case fixPreviewDoneMsg:
+		m.fixing = false
+		m.fixErr = msg.Err
+		m.fixDiff = msg.Diff
+		m.detailScroll = 0
+		return m, nil
+
+	case tea.MouseMsg:
+		return m.handleMouse(msg)
 
 	case tea.KeyMsg:
 		if m.filtering {
 			return m.handleFilterKey(msg)
 		}
+		if m.showHelp {
+			switch msg.String() {
+			case "q", "ctrl+c":
+				return m, tea.Quit
+			case "?", "esc", "enter":
+				m.showHelp = false
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "?":
+			m.showHelp = true
+			return m, nil
 		case "1", "2", "3", "4", "5":
 			m.activeTab = int(msg.String()[0] - '1')
+			m.detailScroll = 0
 			m.clampCursor()
 			return m, nil
 		case "tab", "right", "l":
 			m.activeTab = (m.activeTab + 1) % len(tabKeys)
+			m.detailScroll = 0
 			m.clampCursor()
 			return m, nil
 		case "shift+tab", "left", "h":
 			m.activeTab = (m.activeTab - 1 + len(tabKeys)) % len(tabKeys)
+			m.detailScroll = 0
 			m.clampCursor()
 			return m, nil
 		case "L":
@@ -198,45 +269,163 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "up", "k":
 			m.moveCursor(-1)
+			m.detailScroll = 0
 			return m, nil
 		case "down", "j":
 			m.moveCursor(1)
+			m.detailScroll = 0
 			return m, nil
 		case "pgup":
 			m.moveCursor(-10)
+			m.detailScroll = 0
 			return m, nil
 		case "pgdown":
 			m.moveCursor(10)
+			m.detailScroll = 0
 			return m, nil
 		case "g":
 			m.cursors[m.activeTab] = 0
+			m.detailScroll = 0
 			return m, nil
 		case "G":
 			n := m.activeListLen()
 			if n > 0 {
 				m.cursors[m.activeTab] = n - 1
 			}
+			m.detailScroll = 0
+			return m, nil
+		case "[", "ctrl+u":
+			m.detailScroll = max(0, m.detailScroll-4)
+			return m, nil
+		case "]", "ctrl+d":
+			m.detailScroll += 4
+			return m, nil
+		case "s":
+			if m.activeTab == 3 {
+				m.sevFilter = nextSeverityFilter(m.sevFilter)
+				m.detailScroll = 0
+				m.clampCursor()
+			}
+			return m, nil
+		case "enter", "e":
+			if m.activeTab == 3 {
+				m.showGuide = !m.showGuide
+				m.detailScroll = 0
+			}
+			return m, nil
+		case "f":
+			if m.activeTab == 2 && !m.fixing {
+				if m.fixDiff != "" {
+					m.fixDiff = ""
+					m.fixErr = nil
+					m.detailScroll = 0
+					return m, nil
+				}
+				m.fixing = true
+				m.fixErr = nil
+				return m, tea.Batch(m.runFixPreviewCmd(), spinnerTickCmd())
+			}
 			return m, nil
 		case "/":
 			m.filtering = true
 			return m, nil
 		case "esc":
-			if m.filter != "" {
+			if m.fixDiff != "" || m.fixErr != nil {
+				m.fixDiff = ""
+				m.fixErr = nil
+				m.detailScroll = 0
+				return m, nil
+			}
+			if m.showGuide {
+				m.showGuide = false
+				m.detailScroll = 0
+				return m, nil
+			}
+			if m.filter != "" || m.sevFilter != "" {
 				m.filter = ""
+				m.sevFilter = ""
+				m.detailScroll = 0
 				m.clampCursor()
 			}
 			return m, nil
 		case "R":
 			m.scanning = true
 			m.scanErr = nil
-			return m, m.runScanCmd()
+			m.fixDiff = ""
+			return m, tea.Batch(m.runScanCmd(), spinnerTickCmd())
 		case "r":
 			if m.activeTab == 4 && !m.benching {
 				m.benching = true
 				m.benchErr = nil
-				return m, m.runBenchCmd()
+				return m, tea.Batch(m.runBenchCmd(), spinnerTickCmd())
 			}
 			return m, nil
+		}
+	}
+	return m, nil
+}
+
+func nextSeverityFilter(cur string) string {
+	switch cur {
+	case "":
+		return "high"
+	case "high":
+		return "medium"
+	case "medium":
+		return "low"
+	default:
+		return ""
+	}
+}
+
+func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.showHelp || m.scanning {
+		return m, nil
+	}
+	leftW := max(28, m.width*42/100)
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		if msg.X <= leftW && (m.activeTab == 1 || m.activeTab == 2 || m.activeTab == 3) {
+			m.moveCursor(-1)
+			m.detailScroll = 0
+		} else {
+			m.detailScroll = max(0, m.detailScroll-3)
+		}
+		return m, nil
+	case tea.MouseButtonWheelDown:
+		if msg.X <= leftW && (m.activeTab == 1 || m.activeTab == 2 || m.activeTab == 3) {
+			m.moveCursor(1)
+			m.detailScroll = 0
+		} else {
+			m.detailScroll += 3
+		}
+		return m, nil
+	case tea.MouseButtonLeft:
+		if msg.Action != tea.MouseActionPress {
+			return m, nil
+		}
+		if msg.Y == 1 {
+			x := 0
+			for i, key := range tabKeys {
+				name := i18n.T(m.lang, key)
+				w := lipgloss.Width(styleTabIdle.Render(name)) + 1
+				if msg.X >= x && msg.X < x+w {
+					m.activeTab = i
+					m.detailScroll = 0
+					m.clampCursor()
+					return m, nil
+				}
+				x += w
+			}
+			return m, nil
+		}
+		if msg.Y >= 3 && msg.X <= leftW && (m.activeTab == 1 || m.activeTab == 2 || m.activeTab == 3) {
+			idx := msg.Y - 3
+			n := m.activeListLen()
+			if idx >= 0 && idx < n {
+				m.cursors[m.activeTab] = idx
+				m.detailScroll = 0
+			}
 		}
 	}
 	return m, nil
@@ -309,6 +498,9 @@ func (m Model) View() string {
 	if m.filter != "" || m.filtering {
 		b.WriteString("  " + styleMed.Render("Filter: "+m.filter))
 	}
+	if m.sevFilter != "" {
+		b.WriteString("  " + styleHigh.Render("[Sev: "+strings.ToUpper(m.sevFilter)+"]"))
+	}
 	b.WriteString("\n")
 
 	// Tabs
@@ -323,8 +515,16 @@ func (m Model) View() string {
 	}
 	b.WriteString("\n")
 
+	if m.showHelp {
+		bodyHeight := max(10, m.height-6)
+		b.WriteString(renderProjectHelpOverlay(m.width, bodyHeight))
+		b.WriteString("\n" + m.helpBar())
+		return b.String()
+	}
+
 	if m.scanning {
-		b.WriteString("\n" + styleBox.Width(m.width-2).Render(i18n.T(m.lang, "tui.scanning")))
+		spin := spinnerFrames[m.spinnerIdx%len(spinnerFrames)]
+		b.WriteString("\n" + styleBox.Width(m.width-2).Render(spin+" "+i18n.T(m.lang, "tui.scanning")))
 		b.WriteString("\n" + m.helpBar())
 		return b.String()
 	}
@@ -359,13 +559,22 @@ func (m Model) View() string {
 }
 
 func (m Model) helpBar() string {
+	if m.showHelp {
+		return styleMuted.Render("?/esc/enter: close help | q: quit")
+	}
 	if m.filtering {
 		return styleMuted.Render(i18n.T(m.lang, "tui.help.filter"))
 	}
-	if m.activeTab == 4 {
-		return styleMuted.Render(i18n.T(m.lang, "tui.help.bench"))
+	switch m.activeTab {
+	case 2:
+		return styleMuted.Render(i18n.T(m.lang, "tui.help.default") + " | [/]: scroll | f: fix diff | ?: help")
+	case 3:
+		return styleMuted.Render(i18n.T(m.lang, "tui.help.default") + " | [/]: scroll | enter: guide | s: sev | ?: help")
+	case 4:
+		return styleMuted.Render(i18n.T(m.lang, "tui.help.bench") + " | [/]: scroll | ?: help")
+	default:
+		return styleMuted.Render(i18n.T(m.lang, "tui.help.default") + " | [/]: scroll | ?: help")
 	}
-	return styleMuted.Render(i18n.T(m.lang, "tui.help.default"))
 }
 
 func (m Model) viewOverview(bodyHeight int) string {
@@ -446,7 +655,7 @@ func (m Model) viewEscapes(bodyHeight int) string {
 	}
 	detail.WriteString("\n" + renderSnippet(sel.Snippet))
 
-	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String())
+	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String(), m.detailScroll)
 }
 
 func (m Model) viewPadding(bodyHeight int) string {
@@ -496,9 +705,19 @@ func (m Model) viewPadding(bodyHeight int) string {
 	if sel.SavedBytes > 0 && len(sel.SuggestedOrder) > 0 {
 		detail.WriteString("\n" + i18n.T(m.lang, "lbl.suggested_order") + " " + strings.Join(sel.SuggestedOrder, ", ") + "\n")
 	}
-	detail.WriteString("\n" + renderSnippet(sel.Snippet))
+	if m.fixing {
+		spin := spinnerFrames[m.spinnerIdx%len(spinnerFrames)]
+		detail.WriteString(styleMed.Render(spin+" Computing dry-run padding fix diff...") + "\n\n")
+	} else if m.fixErr != nil {
+		detail.WriteString(styleBannerErr.Render("Fix preview error: "+m.fixErr.Error()) + "\n\n")
+	} else if m.fixDiff != "" {
+		detail.WriteString(styleOK.Render("=== Dry-Run Fix Preview (`godori fix --dry-run`, press f/esc to close) ===") + "\n")
+		detail.WriteString(m.fixDiff + "\n")
+	} else {
+		detail.WriteString("\n" + renderSnippet(sel.Snippet))
+	}
 
-	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String())
+	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String(), m.detailScroll)
 }
 
 func renderColoredMemoryGrid(blocks []model.MemoryBlock, totalSize int64, wordSize int64, fieldIDByLabel map[string]int) string {
@@ -598,6 +817,19 @@ func (m Model) viewGoroutines(bodyHeight int) string {
 		detail.WriteString(i18n.T(m.lang, "lbl.title") + ": " + title + "\n\n")
 		detail.WriteString(i18n.T(m.lang, "lbl.why") + ": " + msg + "\n")
 		detail.WriteString(i18n.T(m.lang, "lbl.fix") + ": " + sug + "\n\n")
+		if m.showGuide {
+			if items, err := guidelines.Explain([]string{f.RuleID}); err == nil && len(items) > 0 {
+				g := items[0]
+				detail.WriteString(styleOK.Render("=== Guideline ("+g.ID+", Go "+g.MinGoVersion+"+) ===") + "\n")
+				if g.CWE != "" {
+					detail.WriteString("CWE: " + g.CWE + "\n")
+				}
+				detail.WriteString(styleHigh.Render("Avoid:") + "\n" + g.Avoid + "\n\n")
+				detail.WriteString(styleOK.Render("Prefer:") + "\n" + g.Prefer + "\n\n")
+			}
+		} else {
+			detail.WriteString(styleMuted.Render("(Press Enter or 'e' to show Avoid/Prefer guide)") + "\n\n")
+		}
 		detail.WriteString(renderSnippet(f.Snippet))
 	} else {
 		g := sel.spawn
@@ -608,13 +840,14 @@ func (m Model) viewGoroutines(bodyHeight int) string {
 		detail.WriteString(renderSnippet(g.Snippet))
 	}
 
-	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String())
+	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String(), m.detailScroll)
 }
 
 func (m Model) viewBench(bodyHeight int) string {
 	var out strings.Builder
 	if m.benching {
-		out.WriteString(i18n.T(m.lang, "lbl.bench_running") + "\n")
+		spin := spinnerFrames[m.spinnerIdx%len(spinnerFrames)]
+		out.WriteString(spin + " " + i18n.T(m.lang, "lbl.bench_running") + "\n")
 		return styleBox.Width(m.width-2).Height(bodyHeight).Render(out.String())
 	}
 	if m.benchErr != nil {
@@ -648,7 +881,7 @@ func (m Model) viewBench(bodyHeight int) string {
 	for _, e := range m.benchReport.Errors {
 		out.WriteString("\n" + styleBannerErr.Render("WARN: "+e))
 	}
-	return styleBox.Width(m.width-2).Height(bodyHeight).Render(out.String())
+	return styleBox.Width(m.width-2).Height(bodyHeight).Render(scrollContent(out.String(), max(4, bodyHeight-2), m.detailScroll))
 }
 
 func (m Model) filteredEscapes() []model.EscapeItem {
@@ -696,11 +929,17 @@ func (m Model) filteredGoroutineRows() []goroutineRow {
 	q := strings.ToLower(strings.TrimSpace(m.filter))
 	out := make([]goroutineRow, 0, len(m.report.Findings)+len(m.report.GoroutineSpawns))
 	for _, f := range m.report.Findings {
+		if m.sevFilter != "" && !strings.EqualFold(f.Severity, m.sevFilter) {
+			continue
+		}
 		if q == "" || strings.Contains(strings.ToLower(f.RuleID+" "+f.RelFile+" "+f.Title+" "+f.Severity), q) {
 			out = append(out, goroutineRow{isFinding: true, finding: f})
 		}
 	}
 	for _, g := range m.report.GoroutineSpawns {
+		if m.sevFilter != "" {
+			continue
+		}
 		if q == "" || strings.Contains(strings.ToLower(g.RelFile+" "+g.Caller+" "+g.Target), q) {
 			out = append(out, goroutineRow{isFinding: false, spawn: g})
 		}
@@ -708,7 +947,7 @@ func (m Model) filteredGoroutineRows() []goroutineRow {
 	return out
 }
 
-func renderSplitPane(totalW, bodyH int, listLines []string, cursor int, detail string) string {
+func renderSplitPane(totalW, bodyH int, listLines []string, cursor int, detail string, detailScroll int) string {
 	leftW := max(28, totalW*42/100)
 	rightW := max(30, totalW-leftW-4)
 	visible := max(4, bodyH-2)
@@ -732,9 +971,77 @@ func renderSplitPane(totalW, bodyH int, listLines []string, cursor int, detail s
 		}
 	}
 
+	detailBody := scrollContent(detail, visible, detailScroll)
 	leftPane := styleBox.Width(leftW).Height(bodyH).Render(lb.String())
-	rightPane := styleBox.Width(rightW).Height(bodyH).Render(detail)
+	rightPane := styleBox.Width(rightW).Height(bodyH).Render(detailBody)
 	return lipgloss.JoinHorizontal(lipgloss.Top, leftPane, rightPane)
+}
+
+func scrollContent(content string, visibleLines, offset int) string {
+	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+	total := len(lines)
+	if total <= visibleLines || visibleLines <= 2 {
+		return content
+	}
+	bodySlots := visibleLines - 1
+	maxOffset := max(0, total-bodySlots)
+	start := max(0, min(offset, maxOffset))
+	end := min(total, start+bodySlots)
+	slice := strings.Join(lines[start:end], "\n")
+	footer := styleMuted.Render(fmt.Sprintf("Lines %d-%d/%d  ([ / ] or wheel to scroll)", start+1, end, total))
+	return slice + "\n" + footer
+}
+
+func renderProjectHelpOverlay(width, height int) string {
+	lines := []string{
+		styleHeader.Render("godori TUI Keyboard & Mouse Shortcuts"),
+		"",
+		"  1-5 / Tab / Click    Switch analysis tabs",
+		"  j / k / Up / Down    Move list selection (or mouse wheel/click)",
+		"  [ / ] or Ctrl+U/D    Scroll right detail pane (or mouse wheel)",
+		"  /  then Esc          Filter items by file, rule, or summary",
+		"  s  (Tab 4)           Cycle severity filter: all -> HIGH -> MED -> LOW",
+		"  Enter / e (Tab 4)    Toggle Avoid/Prefer remediation guide",
+		"  f  (Tab 3)           Preview `godori fix --dry-run` struct diff",
+		"  r  (Tab 5)           Run `go test -bench . -benchmem`",
+		"  R                    Re-scan project",
+		"  L                    Cycle language (EN / 한국어 / 中文 / 日本語)",
+		"  ? / q                Toggle this help / Quit",
+	}
+	return styleBox.Width(width-2).Height(height).Render(strings.Join(lines, "\n"))
+}
+
+func renderSparkline(values []int64, maxPoints int) string {
+	if len(values) == 0 {
+		return ""
+	}
+	blocks := []rune("▁▂▃▄▅▆▇█")
+	start := 0
+	if maxPoints > 0 && len(values) > maxPoints {
+		start = len(values) - maxPoints
+	}
+	window := values[start:]
+	minV, maxV := window[0], window[0]
+	for _, v := range window[1:] {
+		if v < minV {
+			minV = v
+		}
+		if v > maxV {
+			maxV = v
+		}
+	}
+	var out strings.Builder
+	span := maxV - minV
+	for _, v := range window {
+		if span <= 0 {
+			out.WriteRune(blocks[3])
+			continue
+		}
+		idx := int((v - minV) * int64(len(blocks)-1) / span)
+		idx = max(0, min(len(blocks)-1, idx))
+		out.WriteRune(blocks[idx])
+	}
+	return out.String()
 }
 
 func renderSnippet(s *model.CodeSnippet) string {
@@ -765,15 +1072,22 @@ func sevBadge(sev string) string {
 	}
 }
 
-func truncateLine(s string, maxLen int) string {
-	if maxLen <= 3 {
+func truncateLine(s string, maxWidth int) string {
+	if maxWidth <= 3 || lipgloss.Width(s) <= maxWidth {
 		return s
 	}
-	r := []rune(s)
-	if len(r) <= maxLen {
-		return s
+	var b strings.Builder
+	curW := 0
+	limit := maxWidth - 3
+	for _, r := range s {
+		rw := lipgloss.Width(string(r))
+		if curW+rw > limit {
+			break
+		}
+		b.WriteRune(r)
+		curW += rw
 	}
-	return string(r[:maxLen-3]) + "..."
+	return b.String() + "..."
 }
 
 func sortedKeys(m map[string]int) []string {

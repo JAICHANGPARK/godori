@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -205,6 +206,127 @@ func DiffLivePprofWithOptions(ctx context.Context, baseURL string, interval time
 	}
 
 	return ComputePprofDiffWithLimit(before, after, interval, opts.MemLimitBytes), nil
+}
+
+// TrendLivePprof collects multiple pprof snapshots separated by interval and
+// performs linear-regression leak trend and OOM ETA analysis.
+func TrendLivePprof(ctx context.Context, baseURL string, samples int, interval time.Duration, opts PprofOptions) (*model.PprofDiffReport, error) {
+	if samples <= 2 {
+		return DiffLivePprofWithOptions(ctx, baseURL, interval, opts)
+	}
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+
+	snapshots := make([]*model.PprofReport, 0, samples)
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	for i := range samples {
+		snap, err := AnalyzeLivePprofWithOptions(ctx, baseURL, opts)
+		if err != nil {
+			return nil, err
+		}
+		snapshots = append(snapshots, snap)
+		if i+1 < samples {
+			if !timer.Stop() {
+				select {
+				case <-timer.C:
+				default:
+				}
+			}
+			timer.Reset(interval)
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+	}
+	return ComputePprofTrend(snapshots, interval, opts.MemLimitBytes), nil
+}
+
+// ComputePprofTrend computes a diff and linear-regression OOM trend across multiple snapshots.
+func ComputePprofTrend(snapshots []*model.PprofReport, interval time.Duration, memLimitBytes int64) *model.PprofDiffReport {
+	if len(snapshots) == 0 {
+		return nil
+	}
+	if len(snapshots) == 1 {
+		return ComputePprofDiffWithLimit(snapshots[0], snapshots[0], interval, memLimitBytes)
+	}
+	totalSpan := interval * time.Duration(len(snapshots)-1)
+	if totalSpan <= 0 {
+		totalSpan = time.Second
+	}
+	diff := ComputePprofDiffWithLimit(snapshots[0], snapshots[len(snapshots)-1], totalSpan, memLimitBytes)
+
+	// Recompute OOMRisk using multi-sample linear regression to avoid false alarms on transient spikes.
+	risk := EvaluateOOMRisk(snapshots[len(snapshots)-1], memLimitBytes)
+	if risk == nil {
+		return diff
+	}
+	risk.SampleCount = len(snapshots)
+
+	n := float64(len(snapshots))
+	dtSec := interval.Seconds()
+	if dtSec <= 0 {
+		dtSec = 1
+	}
+
+	var sumX, sumY, sumXX, sumXY float64
+	incSteps := 0
+	totalSteps := len(snapshots) - 1
+	var prevMem int64
+	for i, s := range snapshots {
+		x := float64(i) * dtSec
+		mem := EffectiveMemoryBytes(s)
+		y := float64(mem)
+		sumX += x
+		sumY += y
+		sumXX += x * x
+		sumXY += x * y
+		if i > 0 && mem > prevMem {
+			incSteps++
+		}
+		prevMem = mem
+	}
+
+	denom := n*sumXX - sumX*sumX
+	var slope float64
+	if denom > 0 {
+		slope = (n*sumXY - sumX*sumY) / denom
+	}
+	risk.GrowthBytesPerSec = slope
+	risk.MonotonicGrowth = incSteps == totalSteps && slope > 0
+
+	switch {
+	case risk.MonotonicGrowth:
+		risk.TrendConfidence = "high"
+	case totalSteps > 0 && float64(incSteps)/float64(totalSteps) >= 0.66 && slope > 0:
+		risk.TrendConfidence = "medium"
+	default:
+		risk.TrendConfidence = "low"
+	}
+
+	if memLimitBytes > 0 && slope > 0 && risk.TrendConfidence != "low" && risk.CurrentUsageBytes < memLimitBytes {
+		eta := float64(memLimitBytes-risk.CurrentUsageBytes) / slope
+		risk.EstimatedOOMSeconds = eta
+		switch {
+		case eta <= 300:
+			risk.Level = escalateRiskLevel(risk.Level, "critical")
+			risk.Reasons = append(risk.Reasons, fmt.Sprintf("projected OOM in %.0fs (%s trend confidence across %d samples)", eta, risk.TrendConfidence, len(snapshots)))
+		case eta <= 1800:
+			risk.Level = escalateRiskLevel(risk.Level, "warn")
+			risk.Reasons = append(risk.Reasons, fmt.Sprintf("projected OOM in %.0fs (%s trend confidence across %d samples)", eta, risk.TrendConfidence, len(snapshots)))
+		}
+	}
+
+	if diff.TotalGoroutineDelta > 0 && diff.TotalInuseBytesDelta > 0 && risk.TrendConfidence != "low" {
+		risk.Level = escalateRiskLevel(risk.Level, "warn")
+		risk.Reasons = append(risk.Reasons, fmt.Sprintf("sustained goroutine (%+d) and heap (%+d B) growth across %d samples", diff.TotalGoroutineDelta, diff.TotalInuseBytesDelta, len(snapshots)))
+	}
+
+	diff.OOMRisk = risk
+	return diff
 }
 
 // ComputePprofDiff computes heap and goroutine growth deltas between two PprofReports.
@@ -693,4 +815,48 @@ func escalateRiskLevel(current, candidate string) string {
 		return candidate
 	}
 	return current
+}
+
+// SaveLivePprofDump fetches raw /debug/pprof/heap and /debug/pprof/goroutine?debug=2
+// snapshots from baseURL and saves timestamped files into dumpDir for offline analysis.
+func SaveLivePprofDump(ctx context.Context, baseURL, dumpDir string, forceGC bool) (string, string, error) {
+	if strings.TrimSpace(dumpDir) == "" {
+		return "", "", fmt.Errorf("dump directory is empty")
+	}
+	if err := os.MkdirAll(dumpDir, 0o755); err != nil {
+		return "", "", fmt.Errorf("create dump dir: %w", err)
+	}
+	base := normalizePprofBase(baseURL)
+	client := &http.Client{Timeout: 10 * time.Second}
+
+	heapURL := base + "/heap"
+	if forceGC {
+		heapURL += "?gc=1"
+	}
+	heapData, status, err := fetchURL(ctx, client, heapURL)
+	if err != nil {
+		return "", "", fmt.Errorf("fetch heap profile: %w", err)
+	}
+	if status != http.StatusOK {
+		return "", "", fmt.Errorf("fetch heap profile: HTTP %d", status)
+	}
+
+	gData, gStatus, err := fetchURL(ctx, client, base+"/goroutine?debug=2")
+	if err != nil {
+		return "", "", fmt.Errorf("fetch goroutine profile: %w", err)
+	}
+	if gStatus != http.StatusOK {
+		return "", "", fmt.Errorf("fetch goroutine profile: HTTP %d", gStatus)
+	}
+
+	stamp := time.Now().UTC().Format("20060102-150405.000")
+	heapPath := filepath.Join(dumpDir, "heap-"+stamp+".pprof")
+	gPath := filepath.Join(dumpDir, "goroutine-"+stamp+".txt")
+	if err := os.WriteFile(heapPath, heapData, 0o644); err != nil {
+		return "", "", fmt.Errorf("write heap dump: %w", err)
+	}
+	if err := os.WriteFile(gPath, gData, 0o644); err != nil {
+		return heapPath, "", fmt.Errorf("write goroutine dump: %w", err)
+	}
+	return heapPath, gPath, nil
 }

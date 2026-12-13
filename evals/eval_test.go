@@ -99,10 +99,14 @@ func fetchStatus(u string) (int, error) {
 			NegFiles: map[string]string{
 				"main.go": `package main
 
-import "net/http"
+import (
+	"net/http"
+	"time"
+)
 
 func fetchStatus(u string) (int, error) {
-	resp, err := http.Get(u)
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(u)
 	if err != nil {
 		return 0, err
 	}
@@ -469,6 +473,217 @@ func collect(n int) []int {
 `,
 			},
 		},
+		{
+			RuleID: "OOM_DECOMPRESSION_BOMB",
+			PosFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"compress/gzip"
+	"io"
+)
+
+func decompress(r io.Reader, dst io.Writer) error {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	_, err = io.Copy(dst, zr)
+	return err
+}
+`,
+			},
+			NegFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"compress/gzip"
+	"io"
+)
+
+func decompress(r io.Reader, dst io.Writer) error {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	defer zr.Close()
+	_, err = io.Copy(dst, io.LimitReader(zr, 10<<20))
+	return err
+}
+`,
+			},
+		},
+		{
+			RuleID: "RESOURCE_UNCLOSED_SQL_ROWS",
+			PosFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"context"
+	"database/sql"
+)
+
+func countRows(ctx context.Context, db *sql.DB) (int, error) {
+	rows, err := db.QueryContext(ctx, "SELECT 1")
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for rows.Next() {
+		n++
+	}
+	return n, rows.Err()
+}
+`,
+			},
+			NegFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"context"
+	"database/sql"
+)
+
+func countRows(ctx context.Context, db *sql.DB) (int, error) {
+	rows, err := db.QueryContext(ctx, "SELECT 1")
+	if err != nil {
+		return 0, err
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		n++
+	}
+	return n, rows.Err()
+}
+`,
+			},
+		},
+		{
+			RuleID: "OOM_HTTP_NO_TIMEOUT",
+			PosFiles: map[string]string{
+				"main.go": `package main
+
+import "net/http"
+
+func fetch(u string) error {
+	resp, err := http.Get(u)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+`,
+			},
+			NegFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"net/http"
+	"time"
+)
+
+func fetch(u string) error {
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get(u)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	return nil
+}
+`,
+			},
+		},
+		{
+			RuleID: "MEMORY_SYNC_POOL_OVERSIZED_PUT",
+			PosFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"bytes"
+	"sync"
+)
+
+var pool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+func writeBuf(data []byte) int {
+	buf := pool.Get().(*bytes.Buffer)
+	buf.Reset()
+	buf.Write(data)
+	n := buf.Len()
+	buf.Reset()
+	pool.Put(buf)
+	return n
+}
+`,
+			},
+			NegFiles: map[string]string{
+				"main.go": `package main
+
+import (
+	"bytes"
+	"sync"
+)
+
+var pool = sync.Pool{New: func() any { return new(bytes.Buffer) }}
+
+func writeBuf(data []byte) int {
+	buf := pool.Get().(*bytes.Buffer)
+	buf.Reset()
+	buf.Write(data)
+	n := buf.Len()
+	if buf.Cap() <= 64<<10 {
+		buf.Reset()
+		pool.Put(buf)
+	}
+	return n
+}
+`,
+			},
+		},
+		{
+			RuleID: "OOM_REGEXP_COMPILE_DYNAMIC",
+			PosFiles: map[string]string{
+				"main.go": `package main
+
+import "regexp"
+
+func matchUser(pat, s string) (bool, error) {
+	re, err := regexp.Compile(pat)
+	if err != nil {
+		return false, err
+	}
+	return re.MatchString(s), nil
+}
+`,
+			},
+			NegFiles: map[string]string{
+				"main.go": `package main
+
+import "regexp"
+
+var safeRe = regexp.MustCompile("^[a-z0-9]+$")
+
+func matchUser(s string) bool {
+	return safeRe.MatchString(s)
+}
+`,
+			},
+		},
+		{
+			RuleID: "OOM_RACE_FLAG_IN_DOCKERFILE",
+			PosFiles: map[string]string{
+				"Dockerfile": "FROM golang:1.22\nENV GOMEMLIMIT=512MiB\nRUN go build -race -o /app ./...\n",
+				"main.go":    "package main\nfunc main() {}\n",
+			},
+			NegFiles: map[string]string{
+				"Dockerfile": "FROM golang:1.22\nENV GOMEMLIMIT=512MiB\nRUN go build -o /app ./...\n",
+				"main.go":    "package main\nfunc main() {}\n",
+			},
+		},
 	}
 }
 
@@ -562,8 +777,8 @@ func runRuleAccuracySuite(t *testing.T) accuracySummary {
 
 func TestStaticRuleAccuracy(t *testing.T) {
 	summary := runRuleAccuracySuite(t)
-	t.Logf("Static 14-Rule Accuracy: TP=%d FP=%d FN=%d TN=%d Precision=%.1f%% Recall=%.1f%% F1=%.1f%% FPR=%.1f%%",
-		summary.TotalTP, summary.TotalFP, summary.TotalFN, summary.TotalTN,
+	t.Logf("Static %d-Rule Accuracy: TP=%d FP=%d FN=%d TN=%d Precision=%.1f%% Recall=%.1f%% F1=%.1f%% FPR=%.1f%%",
+		len(summary.Rows), summary.TotalTP, summary.TotalFP, summary.TotalFN, summary.TotalTN,
 		summary.Precision, summary.Recall, summary.F1, summary.FPR)
 	if summary.Precision != 100 || summary.Recall != 100 || summary.FPR != 0 {
 		t.Fatalf("expected Precision=100%%, Recall=100%%, FPR=0%%, got Precision=%.1f%% Recall=%.1f%% FPR=%.1f%%",
@@ -861,6 +1076,7 @@ func handle(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 import (
 	"io"
 	"net/http"
+	"time"
 )
 
 func handle(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
@@ -868,7 +1084,8 @@ func handle(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	resp, err := http.Get("https://example.com")
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("https://example.com")
 	if err != nil {
 		return body, 0, err
 	}
@@ -877,8 +1094,8 @@ func handle(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 }
 `,
 	})
-	if beforeRep.Summary.TotalFindings != 3 || afterRep.Summary.TotalFindings != 0 {
-		t.Fatalf("expected OOM fixture findings 3 -> 0, got %d -> %d",
+	if beforeRep.Summary.TotalFindings != 4 || afterRep.Summary.TotalFindings != 0 {
+		t.Fatalf("expected OOM fixture findings 4 -> 0, got %d -> %d",
 			beforeRep.Summary.TotalFindings, afterRep.Summary.TotalFindings)
 	}
 
@@ -908,8 +1125,8 @@ func handle(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 			ReductionPct: slicePct,
 		},
 		{
-			Optimization: "Cloud OOM handler (`ReadAll` + `resp.Body` + `GOMEMLIMIT`)",
-			ShortLabel:   "Cloud OOM Risks (3 -> 0)",
+			Optimization: "Cloud OOM handler (`ReadAll` + `resp.Body` + `Timeout` + `GOMEMLIMIT`)",
+			ShortLabel:   "Cloud OOM Risks (4 -> 0)",
 			Before:       fmt.Sprintf("%d findings (H:%d, M:%d)", beforeRep.Summary.TotalFindings, beforeRep.Summary.FindingsBySeverity["high"], beforeRep.Summary.FindingsBySeverity["medium"]),
 			After:        fmt.Sprintf("%d findings", afterRep.Summary.TotalFindings),
 			Reduction:    "-100.0%",
@@ -935,7 +1152,7 @@ func TestGenerateVerificationReport(t *testing.T) {
 	b.WriteString(fmt.Sprintf("- **Go Toolchain**: `%s` (`%s/%s`)\n", runtime.Version(), runtime.GOOS, runtime.GOARCH))
 	b.WriteString("- **Reproduce**: `make verify`\n\n")
 
-	b.WriteString("## 1. 14-Rule Static Accuracy (Labeled Positive/Negative Corpus)\n\n")
+	b.WriteString(fmt.Sprintf("## 1. %d-Rule Static Accuracy (Labeled Positive/Negative Corpus)\n\n", len(acc.Rows)))
 	b.WriteString(fmt.Sprintf("**Aggregate**: `Precision = %.1f%%` | `Recall = %.1f%%` | `F1 = %.1f%%` | `False Positive Rate (FPR) = %.1f%%` (`TP=%d, FP=%d, FN=%d, TN=%d`)\n\n",
 		acc.Precision, acc.Recall, acc.F1, acc.FPR, acc.TotalTP, acc.TotalFP, acc.TotalFN, acc.TotalTN))
 	b.WriteString("| Rule ID | TP | FP | FN | TN | Precision | Recall | FPR |\n")
@@ -955,7 +1172,7 @@ func TestGenerateVerificationReport(t *testing.T) {
 
 	b.WriteString("\n## 3. Agent Skill (`godori-oom-leak-guard`) Integrity & E2E\n\n")
 	b.WriteString("- `skills/godori-oom-leak-guard` and `.agents/skills/godori-oom-leak-guard` are verified byte-for-byte identical.\n")
-	b.WriteString("- Every rule ID referenced in `SKILL.md` resolves via `guidelines.Explain` and all 14 static rules exist in `guidelines.List(\"1.27\", \"\")`.\n")
+	b.WriteString(fmt.Sprintf("- Every rule ID referenced in `SKILL.md` resolves via `guidelines.Explain` and all %d static rules exist in `guidelines.List(\"1.27\", \"\")`.\n", len(acc.Rows)))
 	b.WriteString("- Wrapper script `run-tool.sh` verified end-to-end (`list`, `explain`, `scan --fail-on high` exit 0 on `clean-service`, non-zero on `leaky-app`).\n")
 
 	b.WriteString("\n## 4. Before vs After Measured Fix Impact\n\n")

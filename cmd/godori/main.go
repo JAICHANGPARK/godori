@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
+	"github.com/JAICHANGPARK/godori/internal/fixer"
 	"github.com/JAICHANGPARK/godori/internal/format"
 	"github.com/JAICHANGPARK/godori/internal/guidelines"
 	"github.com/JAICHANGPARK/godori/internal/i18n"
@@ -60,10 +61,14 @@ func main() {
 		err = cmdPprof(ctx, args)
 	case "tui":
 		err = cmdTUI(ctx, args)
+	case "fix":
+		err = cmdFix(ctx, args)
 	case "list":
 		err = cmdList(ctx, args)
 	case "explain":
 		err = cmdExplain(ctx, args)
+	case "init":
+		err = cmdInit(args)
 	case "version", "-v", "--version":
 		fmt.Printf("godori v%s (%s %s/%s)\n", appVersion, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		return
@@ -101,18 +106,24 @@ Commands:
   bench [dir]       Run benchmarks with -benchmem and -memprofile pprof analysis
   pprof [url]       Analyze live pprof endpoint (or offline --heap / --goroutine files)
   tui [dir]         Launch interactive TUI (or --pprof <url> for live monitor)
+  fix [dir]         Deterministically reorder struct fields to eliminate padding waste
   list              List Go-version-aware OOM & leak prevention guidelines
   explain <id...>   Explain specific OOM & leak guidelines with Avoid/Prefer examples
+  init [dir]        Generate starter .godori.yaml (and --ci GitHub Actions workflow)
   version           Print godori and Go toolchain version
 
 Examples:
+  godori init --ci
   godori scan ./examples/leaky-app
-  godori scan ./examples/leaky-app --format json
+  godori scan ./examples/leaky-app --format sarif --out godori.sarif
+  godori scan . --fast --changed-since origin/main --format github --fail-on high
   godori scan ./examples/clean-service --fail-on high
+  godori fix ./examples/leaky-app --dry-run
   godori list --file-path ./examples/http-api-service/internal/handler/handler.go
   godori explain MEMORY_UNBOUNDED_READALL OOM_MISSING_MEMLIMIT
   godori bench ./examples/leaky-app --bench .
-  godori pprof http://localhost:6060 --diff 3s --gc --mem-limit 512MiB --fail-on-leak
+  godori pprof http://localhost:6060 --diff 3s --samples 5 --gc --mem-limit 512MiB --fail-on-leak
+  godori pprof http://localhost:6060 --watch --interval 5s --mem-limit 512MiB --dump-dir ./dumps
   godori tui ./examples/leaky-app
   godori tui --pprof http://localhost:6060 --mem-limit 512MiB
 `)
@@ -121,8 +132,12 @@ Examples:
 func cmdScan(ctx context.Context, args []string) error {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	pattern := fs.String("pattern", "./...", "Go package pattern")
-	outFmt := fs.String("format", "text", "output format: text, json, md")
+	outFmt := fs.String("format", "text", "output format: text, json, md, sarif, github")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	configPath := fs.String("config", "", "optional path to .godori.yaml config file")
+	changedSince := fs.String("changed-since", "", "only report findings on lines changed since git ref (e.g. origin/main)")
+	baselinePath := fs.String("baseline", "", "suppress findings recorded in a baseline JSON file")
+	writeBaseline := fs.String("write-baseline", "", "write current findings to a baseline JSON file")
 	tests := fs.Bool("tests", false, "include test files in static AST/type analysis")
 	fast := fs.Bool("fast", false, "skip compiler escape build for ultra-fast AST/padding scan")
 	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
@@ -145,11 +160,33 @@ func cmdScan(ctx context.Context, args []string) error {
 	report, err := analyzer.Scan(ctx, analyzer.ScanOptions{
 		TargetDir:    dir,
 		Pattern:      *pattern,
+		ConfigPath:   *configPath,
 		IncludeTests: *tests,
 		Fast:         *fast,
 	})
 	if err != nil {
 		return err
+	}
+	if strings.TrimSpace(*writeBaseline) != "" {
+		if err := analyzer.WriteBaseline(*writeBaseline, report.Findings); err != nil {
+			return err
+		}
+	}
+	if strings.TrimSpace(*baselinePath) != "" {
+		base, err := analyzer.LoadBaseline(*baselinePath)
+		if err != nil {
+			return err
+		}
+		report.Findings, _ = analyzer.FilterBaseline(report.Findings, base)
+		analyzer.RecomputeSummary(report)
+	}
+	if strings.TrimSpace(*changedSince) != "" {
+		filtered, err := analyzer.FilterChangedSince(ctx, dir, *changedSince, report.Findings)
+		if err != nil {
+			return err
+		}
+		report.Findings = filtered
+		analyzer.RecomputeSummary(report)
 	}
 	if err := writeToOutput(*outFile, func(w io.Writer) error {
 		return format.WriteScanReportWithLang(w, report, f, lang)
@@ -358,11 +395,17 @@ func cmdPprof(ctx context.Context, args []string) error {
 	heapFile := fs.String("heap", "", "path to offline heap.pprof file")
 	goroutineFile := fs.String("goroutine", "", "path to offline goroutine (?debug=2) dump file")
 	diffDur := fs.Duration("diff", 0, "optional interval for live snapshot diff (e.g. 3s)")
+	samples := fs.Int("samples", 2, "number of live snapshots when --diff is set (>2 enables regression trend)")
 	memLimitStr := fs.String("mem-limit", "", "memory limit for OOM risk assessment (e.g. 512MiB, 1GiB)")
 	forceGC := fs.Bool("gc", false, "force GC (?gc=1) before capturing live heap profiles")
 	failOnLeak := fs.Bool("fail-on-leak", false, "exit code 3 on confirmed goroutineleak, critical OOM risk, or simultaneous heap+goroutine growth")
 	maxGoroutines := fs.Int("max-goroutines", 0, "exit code 3 if total goroutines exceed this threshold")
 	maxHeapMB := fs.Int64("max-heap-mb", 0, "exit code 3 if live heap usage exceeds this threshold in MiB")
+	watch := fs.Bool("watch", false, "continuously poll live pprof endpoint and auto-dump on OOM/leak risk")
+	interval := fs.Duration("interval", 5*time.Second, "polling interval in --watch mode")
+	dumpDir := fs.String("dump-dir", "", "directory to auto-save heap/goroutine dumps on risk or gate trigger")
+	cooldown := fs.Duration("cooldown", 2*time.Minute, "minimum interval between auto-dumps in --watch mode")
+	maxPolls := fs.Int("max-polls", 0, "optional maximum number of polls in --watch mode (0 = unlimited)")
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
 	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
@@ -405,8 +448,17 @@ func cmdPprof(ctx context.Context, args []string) error {
 		return fmt.Errorf("provide a pprof URL (e.g. http://localhost:6060) or --heap / --goroutine file")
 	}
 	url := rest[0]
+	if *watch {
+		return runPprofWatch(ctx, url, opts, *interval, *dumpDir, *cooldown, *maxPolls, f, lang, *failOnLeak, *maxGoroutines, *maxHeapMB)
+	}
 	if *diffDur > 0 {
-		diffRep, err := analyzer.DiffLivePprofWithOptions(ctx, url, *diffDur, opts)
+		var diffRep *model.PprofDiffReport
+		var err error
+		if *samples > 2 {
+			diffRep, err = analyzer.TrendLivePprof(ctx, url, *samples, *diffDur, opts)
+		} else {
+			diffRep, err = analyzer.DiffLivePprofWithOptions(ctx, url, *diffDur, opts)
+		}
 		if err != nil {
 			return err
 		}
@@ -428,6 +480,79 @@ func cmdPprof(ctx context.Context, args []string) error {
 		return err
 	}
 	return checkPprofGate(rep, *failOnLeak, *maxGoroutines, *maxHeapMB)
+}
+
+func runPprofWatch(
+	ctx context.Context,
+	url string,
+	opts analyzer.PprofOptions,
+	interval time.Duration,
+	dumpDir string,
+	cooldown time.Duration,
+	maxPolls int,
+	f format.Format,
+	lang i18n.Lang,
+	failOnLeak bool,
+	maxGoroutines int,
+	maxHeapMB int64,
+) error {
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	if cooldown <= 0 {
+		cooldown = 2 * time.Minute
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+
+	var lastDump time.Time
+	polls := 0
+	for {
+		polls++
+		rep, err := analyzer.AnalyzeLivePprofWithOptions(ctx, url, opts)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "[%s] pprof poll error: %v\n", time.Now().Format("15:04:05"), err)
+		} else {
+			if f == format.FormatJSON {
+				_ = format.WritePprofReportWithLang(os.Stdout, rep, format.FormatJSON, lang)
+			} else {
+				riskLvl := "ok"
+				if rep.OOMRisk != nil && rep.OOMRisk.Level != "" {
+					riskLvl = rep.OOMRisk.Level
+				}
+				fmt.Printf("[%s] goroutines=%d inuse=%s alloc=%s leaks=%d risk=%s\n",
+					rep.Timestamp.Format("15:04:05"),
+					rep.TotalGoroutines,
+					format.HumanBytes(rep.TotalInuseBytes),
+					format.HumanBytes(rep.TotalAllocBytes),
+					len(rep.ConfirmedLeaks),
+					strings.ToUpper(riskLvl),
+				)
+			}
+
+			gateErr := checkPprofGate(rep, failOnLeak, maxGoroutines, maxHeapMB)
+			shouldDump := dumpDir != "" && (gateErr != nil || len(rep.ConfirmedLeaks) > 0 || (rep.OOMRisk != nil && rep.OOMRisk.Level != "ok"))
+			if shouldDump && (lastDump.IsZero() || time.Since(lastDump) >= cooldown || gateErr != nil) {
+				if hp, gp, dErr := analyzer.SaveLivePprofDump(ctx, url, dumpDir, opts.ForceGC); dErr == nil {
+					lastDump = time.Now()
+					fmt.Fprintf(os.Stderr, "[%s] saved pre-OOM dumps: heap=%s goroutine=%s\n",
+						time.Now().Format("15:04:05"), hp, gp)
+				}
+			}
+			if gateErr != nil {
+				return gateErr
+			}
+		}
+
+		if maxPolls > 0 && polls >= maxPolls {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+	}
 }
 
 func cmdTUI(ctx context.Context, args []string) error {
@@ -687,6 +812,9 @@ func cmdExplain(_ context.Context, args []string) error {
 					fmt.Fprintln(w)
 				}
 				fmt.Fprintf(w, "# %s (%s, %s, Go %s+)\n", g.ID, g.Severity, g.Category, g.MinGoVersion)
+				if g.CWE != "" {
+					fmt.Fprintf(w, "CWE: %s\n", g.CWE)
+				}
 				fmt.Fprintf(w, "Why: %s\n", g.Why)
 				fmt.Fprintf(w, "Detection: %s\n", g.Detection)
 				fmt.Fprintf(w, "Avoid:\n```go\n%s\n```\n", g.Avoid)
@@ -697,4 +825,145 @@ func cmdExplain(_ context.Context, args []string) error {
 			return fmt.Errorf("unsupported format %q (expected text or json)", *outFmt)
 		}
 	})
+}
+
+func cmdFix(ctx context.Context, args []string) error {
+	fs := flag.NewFlagSet("fix", flag.ContinueOnError)
+	pattern := fs.String("pattern", "./...", "Go package pattern")
+	dryRun := fs.Bool("dry-run", false, "preview struct padding fixes without modifying files")
+	verify := fs.Bool("verify", false, "run `go test` after applying fixes and roll back automatically on failure")
+	outFmt := fs.String("format", "text", "output format: text, json")
+	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	if err := parseFlagsPermissive(fs, args); err != nil {
+		return err
+	}
+
+	dir := argOrDot(fs.Args())
+	rep, err := fixer.FixPadding(ctx, fixer.FixOptions{
+		TargetDir: dir,
+		Pattern:   *pattern,
+		DryRun:    *dryRun,
+		Verify:    *verify,
+	})
+	if err != nil {
+		return err
+	}
+
+	return writeToOutput(*outFile, func(w io.Writer) error {
+		switch strings.ToLower(strings.TrimSpace(*outFmt)) {
+		case "json":
+			return format.WriteJSON(w, rep)
+		case "", "text", "txt":
+			mode := "applied"
+			if rep.DryRun {
+				mode = "dry-run"
+			}
+			fmt.Fprintf(w, "godori fix (%s): %d struct(s), %d B saved", mode, len(rep.AppliedFixes), rep.TotalSavedBytes)
+			if rep.Verified {
+				fmt.Fprint(w, " [verified: go test passed]")
+			}
+			fmt.Fprintln(w)
+			for _, f := range rep.AppliedFixes {
+				fmt.Fprintf(w, "  %-24s %s:%d  %dB -> %dB (-%dB)\n",
+					f.StructName, f.RelFile, f.Line, f.BeforeBytes, f.AfterBytes, f.SavedBytes)
+			}
+			if rep.Diff != "" {
+				fmt.Fprintln(w)
+				fmt.Fprint(w, rep.Diff)
+			}
+			return nil
+		default:
+			return fmt.Errorf("unsupported format %q (expected text or json)", *outFmt)
+		}
+	})
+}
+
+const starterGodoriYAML = `# godori configuration (OOM, memory leak, and goroutine guard)
+# Docs: https://github.com/JAICHANGPARK/godori
+
+# Fail CI when findings meet this severity: high | medium | low
+fail_on: high
+
+# Exclude generated or vendor paths (glob patterns supported)
+exclude_paths:
+  - vendor/**
+  - mock/**
+  - "**/*_pb.go"
+
+# Disable specific rules project-wide if needed:
+# disable_rules:
+#   - MEMORY_LOOP_STRING_CONCAT
+`
+
+const starterGitHubWorkflow = `name: godori Memory & OOM Guard
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+
+jobs:
+  godori:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install godori
+        run: go install github.com/JAICHANGPARK/godori/cmd/godori@latest
+      - name: Run godori PR Guard
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            godori scan . --fast --changed-since "origin/${{ github.base_ref }}" --format github --fail-on high
+          else
+            godori scan . --fast --format github --fail-on high
+          fi
+`
+
+func cmdInit(args []string) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	withCI := fs.Bool("ci", false, "also generate .github/workflows/godori.yml for GitHub Actions PR annotations")
+	force := fs.Bool("force", false, "overwrite existing config/workflow files if present")
+	if err := parseFlagsPermissive(fs, args); err != nil {
+		return err
+	}
+
+	dir := argOrDot(fs.Args())
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return fmt.Errorf("resolve directory: %w", err)
+	}
+
+	cfgPath := filepath.Join(absDir, ".godori.yaml")
+	if err := writeInitFile(cfgPath, starterGodoriYAML, *force); err != nil {
+		return err
+	}
+	fmt.Printf("created %s\n", cfgPath)
+
+	if *withCI {
+		wfPath := filepath.Join(absDir, ".github", "workflows", "godori.yml")
+		if err := writeInitFile(wfPath, starterGitHubWorkflow, *force); err != nil {
+			return err
+		}
+		fmt.Printf("created %s\n", wfPath)
+	}
+	return nil
+}
+
+func writeInitFile(path, content string, force bool) error {
+	if !force {
+		if _, err := os.Stat(path); err == nil {
+			return fmt.Errorf("%s already exists (pass --force to overwrite)", path)
+		}
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return fmt.Errorf("create parent dir for %s: %w", path, err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", path, err)
+	}
+	return nil
 }

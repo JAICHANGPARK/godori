@@ -100,6 +100,7 @@ type ScanSummary struct {
 	TotalSavedBytes      int64          `json:"totalSavedBytes"`
 	TotalGoroutineSpawns int            `json:"totalGoroutineSpawns"`
 	TotalFindings        int            `json:"totalFindings"`
+	SuppressedCount      int            `json:"suppressedCount,omitempty"`
 	FindingsBySeverity   map[string]int `json:"findingsBySeverity"`
 	AnalyzedPackages     int            `json:"analyzedPackages"`
 	DurationMS           int64          `json:"durationMs"`
@@ -200,6 +201,9 @@ type OOMRiskAssessment struct {
 	GCCPUFraction       float64  `json:"gcCpuFraction,omitzero"`
 	GrowthBytesPerSec   float64  `json:"growthBytesPerSec,omitzero"`
 	EstimatedOOMSeconds float64  `json:"estimatedOomSeconds,omitzero"`
+	SampleCount         int      `json:"sampleCount,omitempty"`
+	MonotonicGrowth     bool     `json:"monotonicGrowth,omitempty"`
+	TrendConfidence     string   `json:"trendConfidence,omitempty"`
 	Reasons             []string `json:"reasons,omitempty"`
 }
 

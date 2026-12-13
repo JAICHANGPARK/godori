@@ -17,8 +17,18 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.zh-CN.md">中文</a>
+  <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.zh-CN.md">中文</a> | <a href="./docs/FAQ.md">FAQ</a>
 </p>
+
+<p align="center">
+  <img src="./docs/assets/demo.gif" alt="godori interactive tutorial demo" width="100%" />
+</p>
+
+> **What's inside the TUI (`godori tui`)**
+> 1. **Overview**: Instant <1s project summary & highest-severity OOM/leak alerts.
+> 2. **Heap Escapes**: Compiler-verified (`-gcflags="-m=2"`) lines creating extra GC pressure.
+> 3. **Memory Blocks**: 8-byte CPU word layout showing wasted padding (`..`) vs. reordered savings.
+> 4. **Goroutines & Risks**: Leak root cause + exact fix (`ctx.Done()`), with live `L` language toggle (`EN` / `한국어` / `中文` / `日本語`).
 
 > **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
 > **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.
@@ -27,7 +37,16 @@
 
 ---
 
-## Why `godori`?
+## Why `godori` (and Why Not Just Prompt an LLM)?
+
+Asking an AI *"fix my Go memory leaks"* guesses from text without compiler facts, runtime profiles, or rollback safety. `godori` grounds both engineers and AI agents in **deterministic compiler/runtime evidence**:
+
+| Capability | Plain AI Prompting | **`godori`** |
+| :--- | :--- | :--- |
+| **Compiler & Type Truth** | Guesses escapes & sizes from text | Parses `-gcflags="-m=2"` + `go/types` exact byte offsets + interprocedural call graphs |
+| **Safe Verified Auto-Fix** | Freeform edits that can break tests | `godori fix --verify` reorders AST fields preserving comments/tags, runs `go test`, and **auto-rolls back** on failure |
+| **Runtime & OOM Trend** | Cannot inspect live pods/heaps | Multi-sample `--diff --samples 5 --gc --mem-limit` linear regression + Go 1.27 `goroutineleak` |
+| **CI & Team Governance** | Non-deterministic per run | `.godori.yaml`, `//godori:ignore` audit trail, `--format sarif` for GitHub Code Scanning, exit code `3` gates |
 
 | Capability | `go tool pprof` | `golangci-lint` / `fieldalignment` | `uber-go/goleak` | **`godori`** |
 | :--- | :---: | :---: | :---: | :---: |
@@ -35,7 +54,7 @@
 | 8-byte Struct Memory Block diagram (Before/After) | - | Text warning only | - | **Yes (CLI + TUI)** |
 | Compiler `-gcflags="-m=2"` deduplication & classification | - | - | - | **Yes** |
 | Goroutine spawn map (`go`, `wg.Go`, `errgroup.Go`) | - | Partial | Runtime only | **Yes** |
-| Cloud OOM static rules (`ReadAll`, `GOMEMLIMIT`, HTTP body) | - | Partial | - | **Yes (14 rules)** |
+| Cloud OOM & CVE static rules (`ReadAll`, decompression bombs, `GOMEMLIMIT`, HTTP/SQL/Regex/Docker) | - | Partial | - | **Yes (20 rules)** |
 | Go 1.27 `goroutineleak` + `MemStats` arena + OOM ETA | Manual | - | Test-only | **Yes** |
 | AI-native JSON (`encoding/json`) & Agent Skill | - | - | - | **Yes** |
 | Lightweight CI mode (`--fast`, `-tags notui`, exit gates) | - | Yes | - | **Yes** |
@@ -44,7 +63,7 @@
 
 ## Verification & Reliability
 
-Every rule, scan benchmark, and Before/After optimization is continuously measured by [`evals/eval_test.go`](./evals/eval_test.go) (`Precision = 100.0%`, `Recall = 100.0%`, `FPR = 0.0%` across all 14 static rules):
+Every rule, scan benchmark, and Before/After optimization is continuously measured by [`evals/eval_test.go`](./evals/eval_test.go) (`Precision = 100.0%`, `Recall = 100.0%`, `FPR = 0.0%` across all 20 static rules):
 
 <p align="center">
   <img src="./docs/assets/reliability-scorecard.svg" alt="godori Verification and Reliability Scorecard" width="100%" />
@@ -113,7 +132,7 @@ make install      # Install stripped binary to $GOPATH/bin
 ## Quick Start & CLI Reference
 
 ```bash
-# 1. Full project scan (escapes + 8B padding blocks + 14 static rules)
+# 1. Full project scan (escapes + 8B padding blocks + 20 static rules)
 godori scan /path/to/your-go-project
 
 # 2. Ultra-fast CI / pre-commit scan (skips compiler build, ~50-80ms)
@@ -130,6 +149,26 @@ godori bench ./examples/stream-pipeline
 # 5. Launch interactive 5-tab Bubble Tea TUI (press `L` to cycle EN / 한국어 / 中文 / 日本語)
 godori tui ./examples/leaky-app
 godori scan --fast --lang ko ./examples/leaky-app
+
+# 6. Zero-config team onboarding & incremental PR/Baseline CI
+godori init --ci
+godori scan . --fast --write-baseline .godori-baseline.json
+godori scan . --fast --baseline .godori-baseline.json --changed-since origin/main --format github --fail-on high
+```
+
+### Go Test Integration (`pkg/leakguard`)
+
+Add zero-dependency goroutine leak and live-heap assertions directly to your `go test` suite:
+
+```go
+import "github.com/JAICHANGPARK/godori/pkg/leakguard"
+
+func TestWorkerShutdown(t *testing.T) {
+	leakguard.VerifyNoGoroutineLeak(t)
+	leakguard.VerifyHeapBound(t, 4<<20, func() {
+		runBatchJob()
+	})
+}
 ```
 
 ---
@@ -145,8 +184,18 @@ kubectl port-forward pod/my-api-7d9f8 6060:6060
 # Run live diff with container memory limit, forced GC, and CI/alerting gate
 godori pprof http://localhost:6060 --diff 5s --gc --mem-limit 512MiB --fail-on-leak
 
+# Or continuously watch and auto-dump heap/goroutine profiles before OOMKilled
+godori pprof http://localhost:6060 --watch --interval 5s --mem-limit 512MiB --dump-dir ./dumps
+
 # Or watch live memory blocks, goroutine clusters, and OOM headroom in TUI
 godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc
+```
+
+For zero-gap **in-process pre-OOM flight recording** in production services, embed [`pkg/watchdog`](./pkg/watchdog/watchdog.go):
+
+```go
+wd := watchdog.Start(ctx, watchdog.Config{DumpDir: "/var/log/godori-dumps"})
+defer wd.Stop()
 ```
 
 `godori` checks:
@@ -157,7 +206,7 @@ godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc
 
 ---
 
-## Static Detection Rules (14 Rules)
+## Static Detection Rules (20 Rules)
 
 | Severity | Rule ID | Category | Description & Recommended Fix |
 | :--- | :--- | :--- | :--- |
@@ -167,8 +216,14 @@ godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc
 | **HIGH** | `GOROUTINE_WG_ADD_IN_GO` | `goroutine` | `wg.Add(1)` inside `go func()` race -> call before `go` or use `wg.Go()` |
 | **HIGH** | `MEMORY_TIME_AFTER_IN_LOOP` | `memory` | `time.After` inside loop -> reuse `time.NewTimer` with `Reset` |
 | **HIGH** | `MEMORY_UNBOUNDED_READALL` | `memory` | Unbounded `io.ReadAll` -> wrap with `http.MaxBytesReader` or `io.LimitReader` |
+| **HIGH** | `OOM_DECOMPRESSION_BOMB` | `memory` | `gzip`/`zlib`/`flate`/`bzip2`/`tar`/`zip` reader in `io.Copy` without `io.LimitReader` (CWE-409) |
+| **HIGH** | `OOM_REGEXP_COMPILE_DYNAMIC` | `memory` | Dynamic or in-loop `regexp.Compile`/`MustCompile` (CVE-2022-24921, CWE-400) |
+| **HIGH** | `OOM_HTTP_NO_TIMEOUT` | `goroutine` | `http.Get`/`ListenAndServe`/`DefaultClient` or `Client`/`Server` missing timeouts (CWE-400) |
+| **HIGH** | `OOM_RACE_FLAG_IN_DOCKERFILE` | `memory` | Production `Dockerfile` builds with `go build -race` (5x-10x RSS blowup, exit 137) |
 | **HIGH** | `RESOURCE_UNCLOSED_HTTP_BODY` | `resource` | `resp.Body` not closed -> `defer resp.Body.Close()` |
+| **HIGH** | `RESOURCE_UNCLOSED_SQL_ROWS` | `resource` | `*sql.Rows` not closed -> `defer rows.Close()` (CWE-400) |
 | **MED** | `OOM_MISSING_MEMLIMIT` | `memory` | Containerized Go service without `GOMEMLIMIT` / `SetMemoryLimit` |
+| **MED** | `MEMORY_SYNC_POOL_OVERSIZED_PUT` | `memory` | `sync.Pool.Put` on `*bytes.Buffer`/`*strings.Builder`/`[]byte` without `Cap()`/`cap()` guard |
 | **MED** | `MEMORY_UNBOUNDED_MAP_GROWTH` | `memory` | Global/long-lived map written without `delete`/`clear`/eviction cap |
 | **MED** | `MEMORY_DEFER_IN_LOOP` | `resource` | `defer` inside loop -> extract iteration to helper function |
 | **MED** | `RESOURCE_UNCLOSED_TICKER` | `resource` | `time.NewTicker` without `Stop()` -> `defer ticker.Stop()` |
@@ -245,7 +300,7 @@ Official GDG DevFest 2026 template presentation deck:
 
 `godori` and the `godori-oom-leak-guard` skill are verified deterministically via `make verify` (GitHub Actions CI on Go 1.22 & latest):
 
-- **14-Rule Static Accuracy**: `Precision = 100.0%` | `Recall = 100.0%` | `FPR = 0.0%` (`TP=14, FP=0, FN=0, TN=14`)
+- **20-Rule Static Accuracy**: `Precision = 100.0%` | `Recall = 100.0%` | `FPR = 0.0%` (`TP=20, FP=0, FN=0, TN=20`)
 - **Clean Control & Self-Dogfooding**: `0` findings on `examples/clean-service`; `0` HIGH findings and `0 B` padding waste on `godori` itself
 - **Skill Integrity & E2E**: byte-identical `skills/` & `.agents/skills/` mirrors, 100% `SKILL.md` rule ID coverage, and `run-tool.sh` gate verification
 - **Measured Fix Impact**: `-33.3%` struct size (`72 B -> 48 B`), `-98.4%` loop concat allocs, `-100.0%` preallocated slice allocs

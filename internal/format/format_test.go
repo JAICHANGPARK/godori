@@ -22,6 +22,8 @@ func TestParseFormat(t *testing.T) {
 		{"md", FormatMD, false},
 		{"markdown", FormatMD, false},
 		{"yaml", "", true},
+		{"sarif", FormatSARIF, false},
+		{"SARIF", FormatSARIF, false},
 	}
 	for _, tc := range cases {
 		got, err := ParseFormat(tc.in)
@@ -69,18 +71,25 @@ func TestWriteAllReports(t *testing.T) {
 		},
 	}
 
-	for _, f := range []Format{FormatText, FormatJSON, FormatMD} {
+	for _, f := range []Format{FormatText, FormatJSON, FormatMD, FormatSARIF} {
 		var buf bytes.Buffer
 		if err := WriteScanReport(&buf, scanRep, f); err != nil {
 			t.Fatalf("WriteScanReport(%s) failed: %v", f, err)
 		}
-		if f == FormatJSON {
+		switch f {
+		case FormatJSON:
 			var decoded model.ScanReport
 			if err := json.Unmarshal(buf.Bytes(), &decoded); err != nil {
 				t.Fatalf("invalid JSON from WriteScanReport: %v", err)
 			}
-		} else if !strings.Contains(buf.String(), "Top Escape Hotspot Files") {
-			t.Fatalf("expected Top Escape Hotspot Files in %s output", f)
+		case FormatSARIF:
+			if !strings.Contains(buf.String(), `"version": "2.1.0"`) || !strings.Contains(buf.String(), `"GOROUTINE_NO_CANCEL"`) {
+				t.Fatalf("invalid SARIF output:\n%s", buf.String())
+			}
+		default:
+			if !strings.Contains(buf.String(), "Top Escape Hotspot Files") {
+				t.Fatalf("expected Top Escape Hotspot Files in %s output", f)
+			}
 		}
 	}
 
@@ -181,5 +190,44 @@ func TestRenderMemoryBlocksHelpers(t *testing.T) {
 	}, 24)
 	if !strings.Contains(arena, "HeapSys [") || !strings.Contains(arena, "NumGC: 5") || !strings.Contains(arena, "GC CPU: 15.00%") {
 		t.Fatalf("unexpected runtime arena bar:\n%s", arena)
+	}
+}
+
+func TestWriteScanReportGitHubFormat(t *testing.T) {
+	f, err := ParseFormat("github")
+	if err != nil || f != FormatGitHub {
+		t.Fatalf("ParseFormat(github) = (%v, %v), want FormatGitHub", f, err)
+	}
+	rep := &model.ScanReport{
+		Findings: []model.Finding{
+			{
+				RuleID:     "OOM_DECOMPRESSION_BOMB",
+				Severity:   "high",
+				Title:      "Unbounded decompression: gzip",
+				Message:    "Line1\nLine2 100%",
+				Suggestion: "Use io.LimitReader",
+				RelFile:    "internal/api/upload.go",
+				Line:       42,
+			},
+			{
+				RuleID:   "MEMORY_SYNC_POOL_OVERSIZED_PUT",
+				Severity: "medium",
+				Title:    "Pool put without cap",
+				Message:  "Check Cap() first",
+				RelFile:  "pool.go",
+				Line:     0,
+			},
+		},
+	}
+	var buf bytes.Buffer
+	if err := WriteScanReport(&buf, rep, FormatGitHub); err != nil {
+		t.Fatalf("WriteScanReport(github): %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, "::error file=internal/api/upload.go,line=42,title=[OOM_DECOMPRESSION_BOMB] Unbounded decompression%3A gzip::Line1%0ALine2 100%25 Fix: Use io.LimitReader") {
+		t.Fatalf("unexpected GitHub error annotation:\n%s", out)
+	}
+	if !strings.Contains(out, "::warning file=pool.go,line=1,title=[MEMORY_SYNC_POOL_OVERSIZED_PUT] Pool put without cap::Check Cap() first") {
+		t.Fatalf("unexpected GitHub warning annotation:\n%s", out)
 	}
 }

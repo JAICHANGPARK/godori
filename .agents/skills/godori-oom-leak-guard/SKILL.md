@@ -25,8 +25,9 @@ On first use outside the `godori` repository, the wrapper installs and caches
 
 - `list` — List Go-version-aware OOM & leak rules (`--file-path`, `--go-version`, `--category`)
 - `explain` — Show `Why`, `Detection`, `Avoid`, and `Prefer` snippets for one or more rule IDs
-- `scan` — Run static AST/type + container `GOMEMLIMIT` + escape + struct padding analysis (`--fast`, `--fail-on high`)
-- `pprof` — Analyze live `pprof` endpoints or offline dumps (`--diff 3s --gc --mem-limit 512MiB --fail-on-leak`)
+- `scan` — Run static AST/type + container `GOMEMLIMIT` + escape + struct padding analysis (`--fast`, `--fail-on high`, `--format sarif`, `--config .godori.yaml`)
+- `fix` — Deterministically reorder struct fields to eliminate padding waste (`--dry-run`, `--verify` with automatic rollback on `go test` failure)
+- `pprof` — Analyze live `pprof` endpoints or offline dumps (`--diff 3s --samples 5 --gc --mem-limit 512MiB --fail-on-leak`)
 - `bench` — Run `go test -bench -benchmem -memprofile` to pinpoint allocation hotspots
 
 ---
@@ -44,20 +45,23 @@ On first use outside the `godori` repository, the wrapper installs and caches
    sh "<skill-dir>/scripts/run-tool.sh" explain MEMORY_UNBOUNDED_READALL RESOURCE_UNCLOSED_HTTP_BODY OOM_MISSING_MEMLIMIT
    ```
 
-3. **Verify the module after edits with the fast CI gate:**
+3. **Verify the module after edits with the fast CI gate (and auto-fix padding safely):**
    ```sh
+   sh "<skill-dir>/scripts/run-tool.sh" fix <target-dir> --dry-run
+   sh "<skill-dir>/scripts/run-tool.sh" fix <target-dir> --verify
    sh "<skill-dir>/scripts/run-tool.sh" scan <target-dir> --fast --format json --fail-on high
    ```
-   Use full `scan <target-dir> --format json` (without `--fast`) when you also want compiler escape diagnostics (`-gcflags="-m=2"`).
+   Use full `scan <target-dir> --format json` (without `--fast`) when you also want compiler escape diagnostics (`-gcflags="-m=2"`). Respect `.godori.yaml` and `//godori:ignore <rule-id> -- reason` suppressions. For incremental PRs or legacy codebases, use `--changed-since <git-ref>`, `--baseline <file>`, `--format github`, or `godori init --ci`, and guard Go unit tests with `github.com/JAICHANGPARK/godori/pkg/leakguard` (`VerifyNoGoroutineLeak` / `VerifyHeapBound`).
 
 ---
 
 ## Workflow B: Runtime OOM & Leak Investigation (`pprof` / `bench`)
 
-- **Live `pprof` server (checks Go 1.27 `goroutineleak`, `GCCPUFraction`, and OOM ETA):**
+- **Live `pprof` server (multi-sample regression trend, Go 1.27 `goroutineleak`, `GCCPUFraction`, OOM ETA, `--watch --dump-dir`):**
   ```sh
-  sh "<skill-dir>/scripts/run-tool.sh" pprof http://localhost:6060 --diff 3s --gc --mem-limit 512MiB --format json
+  sh "<skill-dir>/scripts/run-tool.sh" pprof http://localhost:6060 --diff 3s --samples 5 --gc --mem-limit 512MiB --format json
   ```
+  For in-process pre-OOM flight recording in production Go services, recommend `github.com/JAICHANGPARK/godori/pkg/watchdog` (`watchdog.Start(ctx, watchdog.Config{DumpDir: ...})`).
 - **Offline crash / pre-OOM dumps (`.pprof` / `goroutine?debug=2`):**
   ```sh
   sh "<skill-dir>/scripts/run-tool.sh" pprof --heap heap.pprof --goroutine goroutine.txt --mem-limit 512MiB --format json
@@ -72,8 +76,8 @@ On first use outside the `godori` repository, the wrapper installs and caches
 ## Triage Priority Order & Verification
 
 1. **Critical OOM & confirmed leaks**: `oomRisk.level == "critical"` / `"warn"`, `GCCPUFraction >= 0.10`, or confirmed `goroutineleak` (Go 1.27+).
-2. **Direct OOM & high-severity static risks**: `MEMORY_UNBOUNDED_READALL`, `RESOURCE_UNCLOSED_HTTP_BODY`, `GOROUTINE_UNBOUNDED_LOOP`, `GOROUTINE_NO_CANCEL`, `GOROUTINE_MISSING_CANCEL`, `GOROUTINE_WG_ADD_IN_GO`, `MEMORY_TIME_AFTER_IN_LOOP`.
-3. **Unbounded retention & container config**: `OOM_MISSING_MEMLIMIT`, `MEMORY_UNBOUNDED_MAP_GROWTH`, `MEMORY_SUBSLICE_RETENTION`, `MEMORY_DEFER_IN_LOOP`, `RESOURCE_UNCLOSED_TICKER`.
+2. **Direct OOM & high-severity static risks**: `MEMORY_UNBOUNDED_READALL`, `OOM_DECOMPRESSION_BOMB` (CWE-409), `OOM_REGEXP_COMPILE_DYNAMIC` (CVE-2022-24921), `OOM_HTTP_NO_TIMEOUT` (CWE-400), `OOM_RACE_FLAG_IN_DOCKERFILE`, `RESOURCE_UNCLOSED_HTTP_BODY`, `RESOURCE_UNCLOSED_SQL_ROWS`, `GOROUTINE_UNBOUNDED_LOOP`, `GOROUTINE_NO_CANCEL`, `GOROUTINE_MISSING_CANCEL`, `GOROUTINE_WG_ADD_IN_GO`, `MEMORY_TIME_AFTER_IN_LOOP`.
+3. **Unbounded retention & container config**: `OOM_MISSING_MEMLIMIT`, `MEMORY_SYNC_POOL_OVERSIZED_PUT` (Go #23199), `MEMORY_UNBOUNDED_MAP_GROWTH`, `MEMORY_SUBSLICE_RETENTION`, `MEMORY_DEFER_IN_LOOP`, `RESOURCE_UNCLOSED_TICKER`.
 4. **Hot-path heap escapes & struct padding**: `topAllocSpace` + `escapes`, and `paddingIssues` sorted by `savedBytes`.
 
 After applying fixes, re-run `scan` (with `--fail-on high`) and `bench` or `pprof --diff`, add a regression test where appropriate, and report a concise **Before vs After** comparison.

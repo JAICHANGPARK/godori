@@ -22,17 +22,17 @@
 <rect x="24" y="76" width="219" height="4" rx="2" fill="#10B981" />
 <text class="kpi-label" x="38" y="99">Precision</text>
 <text class="kpi-val" x="38" y="131">100.0%</text>
-<text class="kpi-sub" x="38" y="149">TP=14, FP=0</text>
+<text class="kpi-sub" x="38" y="149">TP=20, FP=0</text>
 <rect class="card" x="255" y="76" width="219" height="84" rx="10" />
 <rect x="255" y="76" width="219" height="4" rx="2" fill="#38BDF8" />
 <text class="kpi-label" x="269" y="99">Recall</text>
 <text class="kpi-val" x="269" y="131">100.0%</text>
-<text class="kpi-sub" x="269" y="149">14/14 rules, FN=0</text>
+<text class="kpi-sub" x="269" y="149">20/20 rules, FN=0</text>
 <rect class="card" x="486" y="76" width="219" height="84" rx="10" />
 <rect x="486" y="76" width="219" height="4" rx="2" fill="#A78BFA" />
 <text class="kpi-label" x="500" y="99">False Positive Rate</text>
 <text class="kpi-val" x="500" y="131">0.0%</text>
-<text class="kpi-sub" x="500" y="149">TN=14, clean-service=0</text>
+<text class="kpi-sub" x="500" y="149">TN=20, clean-service=0</text>
 <rect class="card" x="717" y="76" width="219" height="84" rx="10" />
 <rect x="717" y="76" width="219" height="4" rx="2" fill="#10B981" />
 <text class="kpi-label" x="731" y="99">Self-Dogfood High</text>
@@ -52,7 +52,7 @@
 <rect class="track" x="42" y="344" width="320" height="14" rx="4" />
 <rect x="42" y="344" width="320" height="14" rx="4" fill="#10B981" />
 <text class="mono" x="372" y="355">-100.0%</text>
-<text class="label" x="42" y="390">Cloud OOM Risks (3 -&gt; 0)</text>
+<text class="label" x="42" y="390">Cloud OOM Risks (4 -&gt; 0)</text>
 <rect class="track" x="42" y="398" width="320" height="14" rx="4" />
 <rect x="42" y="398" width="320" height="14" rx="4" fill="#10B981" />
 <text class="mono" x="372" y="409">-100.0%</text>
@@ -64,33 +64,33 @@
 <rect x="649" y="217" width="9" height="9" rx="2" fill="#10B981" /><text class="legend" x="662" y="225">0 FP Clean</text>
 <text class="label" x="510" y="252">leaky-app</text>
 <rect class="track" x="642" y="241" width="190" height="14" rx="4" />
-<rect x="642" y="241" width="73" height="14" rx="2" fill="#EF4444" />
-<rect x="715" y="241" width="21" height="14" rx="2" fill="#F59E0B" />
-<rect x="736" y="241" width="21" height="14" rx="2" fill="#38BDF8" />
-<text class="mono" x="840" y="252">11 &#183; 624ms</text>
+<rect x="642" y="241" width="63" height="14" rx="2" fill="#EF4444" />
+<rect x="705" y="241" width="15" height="14" rx="2" fill="#F59E0B" />
+<rect x="720" y="241" width="15" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="252">12 &#183; 474ms</text>
 <text class="label" x="510" y="285">http-api-service</text>
 <rect class="track" x="642" y="274" width="190" height="14" rx="4" />
-<rect x="642" y="274" width="84" height="14" rx="2" fill="#EF4444" />
-<rect x="726" y="274" width="42" height="14" rx="2" fill="#F59E0B" />
-<rect x="768" y="274" width="10" height="14" rx="2" fill="#38BDF8" />
-<text class="mono" x="840" y="285">13 &#183; 570ms</text>
+<rect x="642" y="274" width="79" height="14" rx="2" fill="#EF4444" />
+<rect x="721" y="274" width="31" height="14" rx="2" fill="#F59E0B" />
+<rect x="752" y="274" width="7" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="285">15 &#183; 452ms</text>
 <text class="label" x="510" y="318">oom-incident-lab</text>
 <rect class="track" x="642" y="307" width="190" height="14" rx="4" />
-<rect x="642" y="307" width="52" height="14" rx="2" fill="#EF4444" />
-<rect x="694" y="307" width="31" height="14" rx="2" fill="#F59E0B" />
-<text class="mono" x="840" y="318">8 &#183; 579ms</text>
+<rect x="642" y="307" width="71" height="14" rx="2" fill="#EF4444" />
+<rect x="713" y="307" width="31" height="14" rx="2" fill="#F59E0B" />
+<text class="mono" x="840" y="318">13 &#183; 438ms</text>
 <text class="label" x="510" y="351">stream-pipeline</text>
 <rect class="track" x="642" y="340" width="190" height="14" rx="4" />
-<rect x="642" y="340" width="21" height="14" rx="2" fill="#EF4444" />
-<rect x="663" y="340" width="10" height="14" rx="2" fill="#38BDF8" />
-<text class="mono" x="840" y="351">3 &#183; 317ms</text>
+<rect x="642" y="340" width="15" height="14" rx="2" fill="#EF4444" />
+<rect x="657" y="340" width="7" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="351">3 &#183; 263ms</text>
 <text class="label" x="510" y="384">clean-service</text>
 <rect class="track" x="642" y="373" width="190" height="14" rx="4" />
 <rect x="642" y="373" width="190" height="14" rx="4" fill="#10B981" />
-<text class="mono" x="840" y="384">0 FP &#183; 288ms</text>
+<text class="mono" x="840" y="384">0 FP &#183; 237ms</text>
 <text class="label" x="510" y="417">godori (self-dogfood)</text>
 <rect class="track" x="642" y="406" width="190" height="14" rx="4" />
-<rect x="642" y="406" width="52" height="14" rx="2" fill="#F59E0B" />
-<rect x="694" y="406" width="137" height="14" rx="2" fill="#38BDF8" />
-<text class="mono" x="840" y="417">18 &#183; 766ms</text>
+<rect x="642" y="406" width="39" height="14" rx="2" fill="#F59E0B" />
+<rect x="681" y="406" width="150" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="417">24 &#183; 579ms</text>
 </svg>

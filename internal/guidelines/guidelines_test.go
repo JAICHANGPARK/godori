@@ -39,8 +39,8 @@ func TestListByVersionAndCategory(t *testing.T) {
 	}
 
 	items127 := List("1.27", "")
-	if len(items127) != 16 {
-		t.Fatalf("expected 16 guidelines for Go 1.27, got %d", len(items127))
+	if len(items127) != 22 {
+		t.Fatalf("expected 22 guidelines for Go 1.27, got %d", len(items127))
 	}
 
 	oomOnly := List("1.27", "oom")

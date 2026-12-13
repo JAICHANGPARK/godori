@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"database/sql"
 	"io"
 	"net/http"
+	"regexp"
 	"runtime"
 	"sync"
 	"time"
@@ -114,4 +118,51 @@ func RunGCThrash(rounds, chunkKB int) int {
 		runtime.KeepAlive(buf)
 	}
 	return total
+}
+
+var incidentBufPool = sync.Pool{
+	New: func() any { return new(bytes.Buffer) },
+}
+
+// DecompressUntrusted copies from a gzip reader without io.LimitReader (CWE-409 decompression bomb).
+func DecompressUntrusted(r io.Reader, dst io.Writer) (int64, error) {
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return 0, err
+	}
+	defer zr.Close()
+	return io.Copy(dst, zr)
+}
+
+// QueryUsersUnclosed leaves *sql.Rows unclosed, leaking DB connections and cursor memory (CWE-400).
+func QueryUsersUnclosed(ctx context.Context, db *sql.DB) (int, error) {
+	rows, err := db.QueryContext(ctx, "SELECT id FROM users")
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for rows.Next() {
+		count++
+	}
+	return count, rows.Err()
+}
+
+// PutOversizedPoolBuf returns a *bytes.Buffer to sync.Pool without checking Cap() (Go #23199).
+func PutOversizedPoolBuf(payload []byte) int {
+	buf := incidentBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	buf.Write(payload)
+	n := buf.Len()
+	buf.Reset()
+	incidentBufPool.Put(buf)
+	return n
+}
+
+// CompileUserRegex compiles an unbounded dynamic pattern on every call (CVE-2022-24921).
+func CompileUserRegex(pattern, input string) (bool, error) {
+	re, err := regexp.Compile(pattern)
+	if err != nil {
+		return false, err
+	}
+	return re.MatchString(input), nil
 }

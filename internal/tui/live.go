@@ -24,24 +24,30 @@ type LiveDataMsg struct {
 type liveTickMsg time.Time
 
 // LiveModel is the Bubble Tea model for real-time pprof + goroutineleak monitoring.
+// Fields are ordered by alignment/size for zero padding waste.
 type LiveModel struct {
-	ctx      context.Context
-	baseURL  string
-	interval time.Duration
-	opts     analyzer.PprofOptions
+	ctx              context.Context
+	baseline         *model.PprofReport
+	current          *model.PprofReport
+	err              error
+	baseURL          string
+	heapHistory      []int64
+	goroutineHistory []int64
+	sampleTimes      []time.Time
+	opts             analyzer.PprofOptions
+	interval         time.Duration
+	lang             i18n.Lang
 
-	width  int
-	height int
+	width        int
+	height       int
+	pane         int // 0 = Goroutine Clusters & Leaks, 1 = Heap Top Allocators
+	cursor       int
+	detailScroll int
+	spinnerIdx   int
 
-	pane    int // 0 = Goroutine Clusters & Leaks, 1 = Heap Top Allocators
-	cursor  int
-	paused  bool
-	loading bool
-	err     error
-	lang    i18n.Lang
-
-	baseline *model.PprofReport
-	current  *model.PprofReport
+	paused   bool
+	loading  bool
+	showHelp bool
 }
 
 // NewLiveModel constructs a LiveModel for the given pprof URL and polling interval.
@@ -85,13 +91,13 @@ func RunLivePprofTUIWithOptions(ctx context.Context, baseURL string, interval ti
 // RunLivePprofTUIWithOptionsAndLang launches the live pprof monitor TUI with OOM and language options.
 func RunLivePprofTUIWithOptionsAndLang(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) error {
 	m := NewLiveModelWithOptionsAndLang(ctx, baseURL, interval, opts, lang)
-	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx))
 	_, err := p.Run()
 	return err
 }
 
 func (m LiveModel) Init() tea.Cmd {
-	return tea.Batch(m.fetchCmd(), m.tickCmd())
+	return tea.Batch(m.fetchCmd(), m.tickCmd(), spinnerTickCmd())
 }
 
 func (m LiveModel) fetchCmd() tea.Cmd {
@@ -114,6 +120,13 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.height = max(20, msg.Height)
 		return m, nil
 
+	case spinnerTickMsg:
+		if m.loading || m.current == nil {
+			m.spinnerIdx = (m.spinnerIdx + 1) % len(spinnerFrames)
+			return m, spinnerTickCmd()
+		}
+		return m, nil
+
 	case LiveDataMsg:
 		m.loading = false
 		m.err = msg.Err
@@ -121,6 +134,19 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.current = msg.Report
 			if m.baseline == nil {
 				m.baseline = msg.Report
+			}
+			const maxHistory = 30
+			m.heapHistory = append(m.heapHistory, msg.Report.TotalInuseBytes)
+			if len(m.heapHistory) > maxHistory {
+				m.heapHistory = m.heapHistory[len(m.heapHistory)-maxHistory:]
+			}
+			m.goroutineHistory = append(m.goroutineHistory, int64(msg.Report.TotalGoroutines))
+			if len(m.goroutineHistory) > maxHistory {
+				m.goroutineHistory = m.goroutineHistory[len(m.goroutineHistory)-maxHistory:]
+			}
+			m.sampleTimes = append(m.sampleTimes, msg.Report.Timestamp)
+			if len(m.sampleTimes) > maxHistory {
+				m.sampleTimes = m.sampleTimes[len(m.sampleTimes)-maxHistory:]
 			}
 			m.clampLiveCursor()
 		}
@@ -132,10 +158,25 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, tea.Batch(m.fetchCmd(), m.tickCmd())
 
+	case tea.MouseMsg:
+		return m.handleLiveMouse(msg)
+
 	case tea.KeyMsg:
+		if m.showHelp {
+			switch msg.String() {
+			case "q", "ctrl+c":
+				return m, tea.Quit
+			case "?", "esc", "enter":
+				m.showHelp = false
+			}
+			return m, nil
+		}
 		switch msg.String() {
 		case "q", "ctrl+c":
 			return m, tea.Quit
+		case "?":
+			m.showHelp = true
+			return m, nil
 		case "tab", "1", "2":
 			switch msg.String() {
 			case "1":
@@ -146,6 +187,7 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pane = (m.pane + 1) % 2
 			}
 			m.cursor = 0
+			m.detailScroll = 0
 			return m, nil
 		case " ":
 			m.paused = !m.paused
@@ -160,18 +202,82 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case "r":
 			m.loading = true
-			return m, m.fetchCmd()
+			return m, tea.Batch(m.fetchCmd(), spinnerTickCmd())
+		case "[", "ctrl+u":
+			m.detailScroll = max(0, m.detailScroll-4)
+			return m, nil
+		case "]", "ctrl+d":
+			m.detailScroll += 4
+			return m, nil
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
+				m.detailScroll = 0
 			}
 			return m, nil
 		case "down", "j":
 			n := m.liveListLen()
 			if m.cursor+1 < n {
 				m.cursor++
+				m.detailScroll = 0
 			}
 			return m, nil
+		}
+	}
+	return m, nil
+}
+
+func (m LiveModel) handleLiveMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.showHelp {
+		return m, nil
+	}
+	leftW := max(28, m.width*42/100)
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		if msg.X <= leftW && m.pane == 0 {
+			if m.cursor > 0 {
+				m.cursor--
+				m.detailScroll = 0
+			}
+		} else {
+			m.detailScroll = max(0, m.detailScroll-3)
+		}
+		return m, nil
+	case tea.MouseButtonWheelDown:
+		if msg.X <= leftW && m.pane == 0 {
+			if m.cursor+1 < m.liveListLen() {
+				m.cursor++
+				m.detailScroll = 0
+			}
+		} else {
+			m.detailScroll += 3
+		}
+		return m, nil
+	case tea.MouseButtonLeft:
+		if msg.Action != tea.MouseActionPress {
+			return m, nil
+		}
+		if msg.Y == 1 {
+			x := 0
+			for i, key := range []string{"live.tab.goroutines", "live.tab.heap"} {
+				name := i18n.T(m.lang, key)
+				w := lipgloss.Width(styleTabIdle.Render(name)) + 1
+				if msg.X >= x && msg.X < x+w {
+					m.pane = i
+					m.cursor = 0
+					m.detailScroll = 0
+					return m, nil
+				}
+				x += w
+			}
+			return m, nil
+		}
+		if msg.Y >= 6 && msg.X <= leftW && m.pane == 0 {
+			idx := msg.Y - 6
+			if idx >= 0 && idx < m.liveListLen() {
+				m.cursor = idx
+				m.detailScroll = 0
+			}
 		}
 	}
 	return m, nil
@@ -221,8 +327,15 @@ func (m LiveModel) View() string {
 	if m.err != nil {
 		b.WriteString(styleBannerErr.Render("Error: "+m.err.Error()) + "\n")
 	}
+	if m.showHelp {
+		bodyH := max(8, m.height-9)
+		b.WriteString(renderLiveHelpOverlay(m.width, bodyH))
+		b.WriteString("\n" + m.liveHelpBar())
+		return b.String()
+	}
 	if m.current == nil {
-		b.WriteString("\n" + styleBox.Width(m.width-2).Render(i18n.T(m.lang, "tui.live.connecting")))
+		spin := spinnerFrames[m.spinnerIdx%len(spinnerFrames)]
+		b.WriteString("\n" + styleBox.Width(m.width-2).Render(spin+" "+i18n.T(m.lang, "tui.live.connecting")))
 		b.WriteString("\n" + m.liveHelpBar())
 		return b.String()
 	}
@@ -243,6 +356,18 @@ func (m LiveModel) View() string {
 		m.current.Timestamp.Format("15:04:05"),
 	)
 	b.WriteString(styleBox.Width(m.width-2).Render(summary) + "\n")
+
+	if len(m.heapHistory) > 0 {
+		trend := fmt.Sprintf("Trend (%d): Heap %s  Goroutines %s",
+			len(m.heapHistory),
+			renderSparkline(m.heapHistory, 30),
+			renderSparkline(m.goroutineHistory, 30),
+		)
+		if eta := m.formatLiveOOMETA(); eta != "" {
+			trend += "   " + styleHigh.Render(eta)
+		}
+		b.WriteString(styleMuted.Render(trend) + "\n")
+	}
 
 	if len(m.current.ConfirmedLeaks) > 0 {
 		b.WriteString(styleHigh.Render(fmt.Sprintf(i18n.T(m.lang, "tui.live.alert_leak"), len(m.current.ConfirmedLeaks))) + "\n")
@@ -322,7 +447,7 @@ func (m LiveModel) viewLiveGoroutines(bodyH int) string {
 		detail.WriteString("  " + frame + "\n")
 	}
 
-	return renderSplitPane(m.width, bodyH, listLines, cur, detail.String())
+	return renderSplitPane(m.width, bodyH, listLines, cur, detail.String(), m.detailScroll)
 }
 
 func (m LiveModel) viewLiveHeap(bodyH int) string {
@@ -366,5 +491,53 @@ func (m LiveModel) viewLiveHeap(bodyH int) string {
 }
 
 func (m LiveModel) liveHelpBar() string {
-	return styleMuted.Render(i18n.T(m.lang, "tui.live.help"))
+	if m.showHelp {
+		return styleMuted.Render("?/esc/enter: close help | q: quit")
+	}
+	return styleMuted.Render(i18n.T(m.lang, "tui.live.help") + " | [/]: scroll | ?: help")
+}
+
+func (m LiveModel) formatLiveOOMETA() string {
+	if m.opts.MemLimitBytes <= 0 || len(m.heapHistory) < 2 || len(m.sampleTimes) < 2 {
+		return ""
+	}
+	firstBytes := m.heapHistory[0]
+	lastBytes := m.heapHistory[len(m.heapHistory)-1]
+	elapsed := m.sampleTimes[len(m.sampleTimes)-1].Sub(m.sampleTimes[0]).Seconds()
+	if elapsed <= 0 || lastBytes <= firstBytes {
+		return ""
+	}
+	rateBytesPerSec := float64(lastBytes-firstBytes) / elapsed
+	remaining := float64(m.opts.MemLimitBytes - lastBytes)
+	if remaining <= 0 {
+		return "OOM ETA: EXCEEDED"
+	}
+	etaSec := remaining / rateBytesPerSec
+	return fmt.Sprintf("Rate: +%s/s | OOM ETA: %s", format.HumanBytes(int64(rateBytesPerSec)), formatDurationCompact(etaSec))
+}
+
+func formatDurationCompact(sec float64) string {
+	if sec < 60 {
+		return fmt.Sprintf("%.0fs", sec)
+	}
+	if sec < 3600 {
+		return fmt.Sprintf("%.1fm", sec/60)
+	}
+	return fmt.Sprintf("%.1fh", sec/3600)
+}
+
+func renderLiveHelpOverlay(width, height int) string {
+	lines := []string{
+		styleHeader.Render("godori live pprof Shortcuts"),
+		"",
+		"  1 / 2 / Tab / Click  Switch Goroutines & Heap panes",
+		"  j / k / Up / Down    Select cluster or heap entry",
+		"  [ / ] or Ctrl+U/D    Scroll stack trace / detail pane",
+		"  Space                Pause / Resume live polling",
+		"  b                    Reset delta baseline to current snapshot",
+		"  r                    Refresh snapshot immediately",
+		"  L                    Cycle language (EN / 한국어 / 中文 / 日本語)",
+		"  ? / q                Toggle this help / Quit",
+	}
+	return styleBox.Width(width-2).Height(height).Render(strings.Join(lines, "\n"))
 }
