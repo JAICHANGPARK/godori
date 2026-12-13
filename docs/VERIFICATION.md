@@ -28,11 +28,12 @@
 
 | Target | Packages | Findings | High | Med | Low | Padding Saved | Scan Time |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| `examples/leaky-app` | 1 | 11 | 7 | 2 | 2 | 24 B | 608 ms |
+| `examples/leaky-app` | 1 | 11 | 7 | 2 | 2 | 24 B | 624 ms |
 | `examples/http-api-service` | 4 | 13 | 8 | 4 | 1 | 24 B | 570 ms |
-| `examples/stream-pipeline` | 1 | 3 | 2 | 0 | 1 | 32 B | 273 ms |
-| `examples/clean-service` | 1 | 0 | 0 | 0 | 0 | 0 B | 303 ms |
-| `godori (self-dogfood)` | 8 | 18 | 0 | 5 | 13 | 0 B | 722 ms |
+| `examples/oom-incident-lab` | 1 | 8 | 5 | 3 | 0 | 16 B | 579 ms |
+| `examples/stream-pipeline` | 1 | 3 | 2 | 0 | 1 | 32 B | 317 ms |
+| `examples/clean-service` | 1 | 0 | 0 | 0 | 0 | 0 B | 288 ms |
+| `godori (self-dogfood)` | 8 | 18 | 0 | 5 | 13 | 0 B | 766 ms |
 
 ## 3. Agent Skill (`godori-oom-leak-guard`) Integrity & E2E
 

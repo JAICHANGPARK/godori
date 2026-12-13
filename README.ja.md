@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://pkg.go.dev/github.com/JAICHANGPARK/godori"><img src="https://pkg.go.dev/badge/github.com/JAICHANGPARK/godori.svg" alt="Go Reference" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -23,6 +24,16 @@
 1. **ヒープエスケープ & 8B メモリブロック可視化** (`-gcflags="-m=2"` 重複排除 + Struct パディング Before/After)
 2. **Goroutine 生成マップ & 14 種類の静的リスク検出** (`go`, `wg.Go`, `errgroup.Go`, クラウド OOM ルール)
 3. **Go 1.27 `goroutineleak` + `MemStats` アリーナ + コンテナ OOM ETA**
+
+---
+
+## 検証・信頼性スコアカード
+
+14 個の静的ルール精度（`Precision = 100.0%` / `Recall = 100.0%` / `FPR = 0.0%`）と修正前後の最適化効果は [`evals/eval_test.go`](./evals/eval_test.go) で自動計測しています（再現: `make verify` / 詳細: [`docs/VERIFICATION.md`](./docs/VERIFICATION.md)）：
+
+<p align="center">
+  <img src="./docs/assets/reliability-scorecard.svg" alt="godori Verification and Reliability Scorecard" width="100%" />
+</p>
 
 ---
 

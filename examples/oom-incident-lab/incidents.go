@@ -21,9 +21,10 @@ type IncidentRecord struct {
 
 // LeakStore retains cache entries and subslices without eviction or size bounds.
 type LeakStore struct {
-	mu      sync.Mutex
-	items   map[string][]byte
-	headers [][]byte
+	mu         sync.Mutex
+	items      map[string][]byte
+	entryCount int
+	headers    [][]byte
 }
 
 // NewLeakStore initializes an empty LeakStore.
@@ -38,6 +39,7 @@ func (s *LeakStore) Put(key string, payload []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.items[key] = payload
+	s.entryCount++
 }
 
 // KeepHeader retains a 32-byte subslice that pins the full multi-MB backing array.
@@ -53,7 +55,7 @@ func (s *LeakStore) KeepHeader(raw []byte) []byte {
 func (s *LeakStore) Stats() (entries int, headers int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.items), len(s.headers)
+	return s.entryCount, len(s.headers)
 }
 
 // ExtractHeader returns a subslice without cloning, pinning the entire backing array.

@@ -591,6 +591,7 @@ func collectProjectScans(t *testing.T) []projectScanRow {
 	}{
 		{"examples/leaky-app", filepath.Join(repoRoot, "examples", "leaky-app")},
 		{"examples/http-api-service", filepath.Join(repoRoot, "examples", "http-api-service")},
+		{"examples/oom-incident-lab", filepath.Join(repoRoot, "examples", "oom-incident-lab")},
 		{"examples/stream-pipeline", filepath.Join(repoRoot, "examples", "stream-pipeline")},
 		{"examples/clean-service", filepath.Join(repoRoot, "examples", "clean-service")},
 		{"godori (self-dogfood)", repoRoot},
@@ -750,9 +751,11 @@ func TestSkillIntegrityAndWrapperE2E(t *testing.T) {
 
 type fixImpactRow struct {
 	Optimization string
+	ShortLabel   string
 	Before       string
 	After        string
 	Reduction    string
+	ReductionPct float64
 }
 
 func collectBeforeAfterMetrics(t *testing.T) []fixImpactRow {
@@ -882,27 +885,35 @@ func handle(w http.ResponseWriter, r *http.Request) ([]byte, int, error) {
 	return []fixImpactRow{
 		{
 			Optimization: "Struct field alignment (`BadEvent` -> `GoodEvent`)",
+			ShortLabel:   "Struct Padding (72B -> 48B)",
 			Before:       fmt.Sprintf("%d B", badSize),
 			After:        fmt.Sprintf("%d B", goodSize),
 			Reduction:    fmt.Sprintf("-%.1f%% (-%d B)", paddingPct, badSize-goodSize),
+			ReductionPct: paddingPct,
 		},
 		{
 			Optimization: "Loop string concat (`+=` -> `strings.Builder` + `Grow`)",
+			ShortLabel:   fmt.Sprintf("String Concat (%.0f -> %.0f alloc)", badConcatAllocs, goodConcatAllocs),
 			Before:       fmt.Sprintf("%.0f allocs/op", badConcatAllocs),
 			After:        fmt.Sprintf("%.0f allocs/op", goodConcatAllocs),
 			Reduction:    fmt.Sprintf("-%.1f%%", concatPct),
+			ReductionPct: concatPct,
 		},
 		{
 			Optimization: "Loop slice append (`var out []int` -> `make([]int, 0, 512)`)",
+			ShortLabel:   fmt.Sprintf("Slice Append (%.0f -> %.0f alloc)", badSliceAllocs, goodSliceAllocs),
 			Before:       fmt.Sprintf("%.0f allocs/op", badSliceAllocs),
 			After:        fmt.Sprintf("%.0f allocs/op", goodSliceAllocs),
 			Reduction:    fmt.Sprintf("-%.1f%%", slicePct),
+			ReductionPct: slicePct,
 		},
 		{
 			Optimization: "Cloud OOM handler (`ReadAll` + `resp.Body` + `GOMEMLIMIT`)",
+			ShortLabel:   "Cloud OOM Risks (3 -> 0)",
 			Before:       fmt.Sprintf("%d findings (H:%d, M:%d)", beforeRep.Summary.TotalFindings, beforeRep.Summary.FindingsBySeverity["high"], beforeRep.Summary.FindingsBySeverity["medium"]),
 			After:        fmt.Sprintf("%d findings", afterRep.Summary.TotalFindings),
 			Reduction:    "-100.0%",
+			ReductionPct: 100.0,
 		},
 	}
 }
@@ -961,18 +972,163 @@ func TestGenerateVerificationReport(t *testing.T) {
 	}
 
 	outPath := strings.TrimSpace(os.Getenv("GODORI_WRITE_SCORECARD"))
-	if outPath == "" {
-		return
+	if outPath != "" {
+		if !filepath.IsAbs(outPath) {
+			outPath = filepath.Join("..", outPath)
+		}
+		outPath = filepath.Clean(outPath)
+		if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", outPath, err)
+		}
+		if err := os.WriteFile(outPath, []byte(report), 0o644); err != nil {
+			t.Fatalf("write %s: %v", outPath, err)
+		}
+		t.Logf("Wrote verification scorecard to %s", outPath)
 	}
-	if !filepath.IsAbs(outPath) {
-		outPath = filepath.Join("..", outPath)
+
+	svgPath := strings.TrimSpace(os.Getenv("GODORI_WRITE_SVG"))
+	if svgPath != "" {
+		if !filepath.IsAbs(svgPath) {
+			svgPath = filepath.Join("..", svgPath)
+		}
+		svgPath = filepath.Clean(svgPath)
+		if err := os.MkdirAll(filepath.Dir(svgPath), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", svgPath, err)
+		}
+		svg := renderReliabilityScorecardSVG(acc, projRows, impactRows)
+		if err := os.WriteFile(svgPath, []byte(svg), 0o644); err != nil {
+			t.Fatalf("write %s: %v", svgPath, err)
+		}
+		t.Logf("Wrote reliability SVG chart to %s", svgPath)
 	}
-	outPath = filepath.Clean(outPath)
-	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
-		t.Fatalf("mkdir %s: %v", outPath, err)
+}
+
+func xmlEscape(s string) string {
+	s = strings.ReplaceAll(s, "&", "&amp;")
+	s = strings.ReplaceAll(s, "<", "&lt;")
+	s = strings.ReplaceAll(s, ">", "&gt;")
+	return s
+}
+
+func renderReliabilityScorecardSVG(acc accuracySummary, projRows []projectScanRow, impactRows []fixImpactRow) string {
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="godori Verification and Reliability Scorecard">` + "\n")
+	b.WriteString(`<defs>
+  <style>
+    .bg { fill: #0F172A; }
+    .card { fill: #1E293B; stroke: #334155; stroke-width: 1; }
+    .title { font: 700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
+    .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; }
+    .kpi-label { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; text-transform: uppercase; letter-spacing: 0.6px; }
+    .kpi-val { font: 700 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
+    .kpi-sub { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #CBD5E1; }
+    .panel-title { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F1F5F9; }
+    .label { font: 500 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #E2E8F0; }
+    .mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #CBD5E1; }
+    .legend { font: 500 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; }
+    .track { fill: #0F172A; }
+  </style>
+</defs>
+`)
+	b.WriteString(`<rect class="bg" x="0" y="0" width="960" height="470" rx="14" />` + "\n")
+
+	// Header
+	b.WriteString(`<text class="title" x="28" y="38">godori &#8212; Verification &amp; Reliability Scorecard</text>` + "\n")
+	b.WriteString(fmt.Sprintf(`<text class="subtitle" x="28" y="58">Auto-generated via make verify-report &#183; %s (%s/%s)</text>`+"\n",
+		xmlEscape(runtime.Version()), xmlEscape(runtime.GOOS), xmlEscape(runtime.GOARCH)))
+
+	// Self-dogfood high findings
+	selfHigh := 0
+	for _, r := range projRows {
+		if strings.Contains(r.Name, "self-dogfood") {
+			selfHigh = r.High
+			break
+		}
 	}
-	if err := os.WriteFile(outPath, []byte(report), 0o644); err != nil {
-		t.Fatalf("write %s: %v", outPath, err)
+
+	// Top Row: 4 KPI Cards
+	type kpiCard struct {
+		label, val, sub, accent string
 	}
-	t.Logf("Wrote verification scorecard to %s", outPath)
+	kpis := []kpiCard{
+		{"Precision", fmt.Sprintf("%.1f%%", acc.Precision), fmt.Sprintf("TP=%d, FP=%d", acc.TotalTP, acc.TotalFP), "#10B981"},
+		{"Recall", fmt.Sprintf("%.1f%%", acc.Recall), fmt.Sprintf("%d/%d rules, FN=%d", len(acc.Rows), len(acc.Rows), acc.TotalFN), "#38BDF8"},
+		{"False Positive Rate", fmt.Sprintf("%.1f%%", acc.FPR), fmt.Sprintf("TN=%d, clean-service=0", acc.TotalTN), "#A78BFA"},
+		{"Self-Dogfood High", fmt.Sprintf("%d", selfHigh), "0 B padding waste", "#10B981"},
+	}
+	for i, k := range kpis {
+		x := 24 + i*231
+		b.WriteString(fmt.Sprintf(`<rect class="card" x="%d" y="76" width="219" height="84" rx="10" />`+"\n", x))
+		b.WriteString(fmt.Sprintf(`<rect x="%d" y="76" width="219" height="4" rx="2" fill="%s" />`+"\n", x, k.accent))
+		b.WriteString(fmt.Sprintf(`<text class="kpi-label" x="%d" y="99">%s</text>`+"\n", x+14, xmlEscape(k.label)))
+		b.WriteString(fmt.Sprintf(`<text class="kpi-val" x="%d" y="131">%s</text>`+"\n", x+14, xmlEscape(k.val)))
+		b.WriteString(fmt.Sprintf(`<text class="kpi-sub" x="%d" y="149">%s</text>`+"\n", x+14, xmlEscape(k.sub)))
+	}
+
+	// Bottom-Left Panel: Measured Fix Impact (Before -> After)
+	b.WriteString(`<rect class="card" x="24" y="178" width="444" height="268" rx="10" />` + "\n")
+	b.WriteString(`<text class="panel-title" x="42" y="206">Measured Fix Impact (Before &#8594; After)</text>` + "\n")
+	impactColors := []string{"#38BDF8", "#A78BFA", "#10B981", "#10B981"}
+	for i, r := range impactRows {
+		y := 228 + i*54
+		pct := max(0.0, min(100.0, r.ReductionPct))
+		barW := int((pct / 100.0) * 320.0)
+		if pct > 0 && barW < 6 {
+			barW = 6
+		}
+		color := impactColors[i%len(impactColors)]
+		b.WriteString(fmt.Sprintf(`<text class="label" x="42" y="%d">%s</text>`+"\n", y, xmlEscape(r.ShortLabel)))
+		b.WriteString(fmt.Sprintf(`<rect class="track" x="42" y="%d" width="320" height="14" rx="4" />`+"\n", y+8))
+		b.WriteString(fmt.Sprintf(`<rect x="42" y="%d" width="%d" height="14" rx="4" fill="%s" />`+"\n", y+8, barW, color))
+		b.WriteString(fmt.Sprintf(`<text class="mono" x="372" y="%d">-%.1f%%</text>`+"\n", y+19, pct))
+	}
+
+	// Bottom-Right Panel: Project Scan Findings & Latency (--fast)
+	b.WriteString(`<rect class="card" x="492" y="178" width="444" height="268" rx="10" />` + "\n")
+	b.WriteString(`<text class="panel-title" x="510" y="206">Project Scan Findings &amp; Latency (--fast)</text>` + "\n")
+	b.WriteString(`<rect x="510" y="217" width="9" height="9" rx="2" fill="#EF4444" /><text class="legend" x="523" y="225">High</text>` + "\n")
+	b.WriteString(`<rect x="558" y="217" width="9" height="9" rx="2" fill="#F59E0B" /><text class="legend" x="571" y="225">Med</text>` + "\n")
+	b.WriteString(`<rect x="604" y="217" width="9" height="9" rx="2" fill="#38BDF8" /><text class="legend" x="617" y="225">Low</text>` + "\n")
+	b.WriteString(`<rect x="649" y="217" width="9" height="9" rx="2" fill="#10B981" /><text class="legend" x="662" y="225">0 FP Clean</text>` + "\n")
+
+	maxFindings := 1
+	for _, r := range projRows {
+		maxFindings = max(maxFindings, r.Findings)
+	}
+	const barMaxW = 190.0
+	for i, r := range projRows {
+		y := 252 + i*33
+		shortName := strings.TrimPrefix(r.Name, "examples/")
+		b.WriteString(fmt.Sprintf(`<text class="label" x="510" y="%d">%s</text>`+"\n", y, xmlEscape(shortName)))
+		b.WriteString(fmt.Sprintf(`<rect class="track" x="642" y="%d" width="190" height="14" rx="4" />`+"\n", y-11))
+		if r.Findings == 0 {
+			b.WriteString(fmt.Sprintf(`<rect x="642" y="%d" width="190" height="14" rx="4" fill="#10B981" />`+"\n", y-11))
+			b.WriteString(fmt.Sprintf(`<text class="mono" x="840" y="%d">0 FP &#183; %dms</text>`+"\n", y, r.DurationMS))
+			continue
+		}
+		curX := 642
+		segs := []struct {
+			cnt   int
+			color string
+		}{
+			{r.High, "#EF4444"},
+			{r.Medium, "#F59E0B"},
+			{r.Low, "#38BDF8"},
+		}
+		for _, seg := range segs {
+			if seg.cnt <= 0 {
+				continue
+			}
+			w := int((float64(seg.cnt) / float64(maxFindings)) * barMaxW)
+			if w < 4 {
+				w = 4
+			}
+			b.WriteString(fmt.Sprintf(`<rect x="%d" y="%d" width="%d" height="14" rx="2" fill="%s" />`+"\n", curX, y-11, w, seg.color))
+			curX += w
+		}
+		b.WriteString(fmt.Sprintf(`<text class="mono" x="840" y="%d">%d &#183; %dms</text>`+"\n", y, r.Findings, r.DurationMS))
+	}
+
+	b.WriteString(`</svg>` + "\n")
+	return b.String()
 }

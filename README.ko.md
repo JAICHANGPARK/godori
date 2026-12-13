@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml"><img src="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://pkg.go.dev/github.com/JAICHANGPARK/godori"><img src="https://pkg.go.dev/badge/github.com/JAICHANGPARK/godori.svg" alt="Go Reference" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -37,6 +38,27 @@
 | 클라우드 OOM 규칙 (`ReadAll`, `GOMEMLIMIT`, HTTP Body) | - | 일부 | - | **지원 (14개 규칙)** |
 | Go 1.27 `goroutineleak` + `MemStats` 아레나 + OOM ETA | 수동 | - | 테스트 전용 | **지원** |
 | 다국어 지원 (`--lang en/ko/zh/ja`, TUI `L` 키 전환) | - | - | - | **지원** |
+
+---
+
+## 검증 및 신뢰성 지표
+
+14개 정적 규칙의 정밀도·재현율과 수정 전후(Before → After) 메모리·할당 절감 효과는 [`evals/eval_test.go`](./evals/eval_test.go)에서 자동으로 측정·검증됩니다 (`Precision = 100.0%`, `Recall = 100.0%`, `FPR = 0.0%`):
+
+<p align="center">
+  <img src="./docs/assets/reliability-scorecard.svg" alt="godori 검증 및 신뢰성 스코어카드" width="100%" />
+</p>
+
+```mermaid
+xychart-beta
+    title "godori 측정 정확도 및 최적화 절감률 (%)"
+    x-axis ["Precision", "Recall", "Struct 크기", "문자열 할당", "슬라이스 할당", "클라우드 OOM"]
+    y-axis "점수 / 절감률 (%)" 0 --> 100
+    bar [100.0, 100.0, 33.3, 98.4, 100.0, 100.0]
+```
+
+- 전체 검증 리포트: [`docs/VERIFICATION.md`](./docs/VERIFICATION.md)
+- 로컬 재현: `make verify` (리포트 및 SVG 그래프 재생성: `make verify-report`)
 
 ---
 

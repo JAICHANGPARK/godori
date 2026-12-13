@@ -5,7 +5,7 @@ COPY *.go ./
 RUN CGO_ENABLED=0 go build -o /out/oom-lab .
 
 FROM alpine:3.20
-# Intentionally omits ENV GOMEMLIMIT so `godori scan` flags OOM_MISSING_MEMLIMIT
+# Intentionally omits memory limit env so `godori scan` flags OOM_MISSING_MEMLIMIT
 # and `docker run --memory=64m` reproduces container OOMKilled (exit 137).
 COPY --from=builder /out/oom-lab /usr/local/bin/oom-lab
 EXPOSE 6060

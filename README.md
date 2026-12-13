@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml"><img src="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://pkg.go.dev/github.com/JAICHANGPARK/godori"><img src="https://pkg.go.dev/badge/github.com/JAICHANGPARK/godori.svg" alt="Go Reference" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -36,8 +37,29 @@
 | Goroutine spawn map (`go`, `wg.Go`, `errgroup.Go`) | - | Partial | Runtime only | **Yes** |
 | Cloud OOM static rules (`ReadAll`, `GOMEMLIMIT`, HTTP body) | - | Partial | - | **Yes (14 rules)** |
 | Go 1.27 `goroutineleak` + `MemStats` arena + OOM ETA | Manual | - | Test-only | **Yes** |
-| AI-native JSON (`encoding/json/v2`) & Agent Skill | - | - | - | **Yes** |
+| AI-native JSON (`encoding/json`) & Agent Skill | - | - | - | **Yes** |
 | Lightweight CI mode (`--fast`, `-tags notui`, exit gates) | - | Yes | - | **Yes** |
+
+---
+
+## Verification & Reliability
+
+Every rule, scan benchmark, and Before/After optimization is continuously measured by [`evals/eval_test.go`](./evals/eval_test.go) (`Precision = 100.0%`, `Recall = 100.0%`, `FPR = 0.0%` across all 14 static rules):
+
+<p align="center">
+  <img src="./docs/assets/reliability-scorecard.svg" alt="godori Verification and Reliability Scorecard" width="100%" />
+</p>
+
+```mermaid
+xychart-beta
+    title "godori Measured Accuracy & Optimization Impact (%)"
+    x-axis ["Precision", "Recall", "Struct Size", "String Allocs", "Slice Allocs", "Cloud OOM"]
+    y-axis "Score / Reduction (%)" 0 --> 100
+    bar [100.0, 100.0, 33.3, 98.4, 100.0, 100.0]
+```
+
+- Full reproducible scorecard: [`docs/VERIFICATION.md`](./docs/VERIFICATION.md)
+- Reproduce locally: `make verify` (or regenerate chart & scorecard with `make verify-report`)
 
 ---
 

@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 470" width="960" height="470" role="img" aria-label="godori Verification and Reliability Scorecard">
+<defs>
+  <style>
+    .bg { fill: #0F172A; }
+    .card { fill: #1E293B; stroke: #334155; stroke-width: 1; }
+    .title { font: 700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
+    .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; }
+    .kpi-label { font: 600 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; text-transform: uppercase; letter-spacing: 0.6px; }
+    .kpi-val { font: 700 26px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F8FAFC; }
+    .kpi-sub { font: 400 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #CBD5E1; }
+    .panel-title { font: 700 14px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #F1F5F9; }
+    .label { font: 500 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #E2E8F0; }
+    .mono { font: 600 11px ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; fill: #CBD5E1; }
+    .legend { font: 500 10.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #94A3B8; }
+    .track { fill: #0F172A; }
+  </style>
+</defs>
+<rect class="bg" x="0" y="0" width="960" height="470" rx="14" />
+<text class="title" x="28" y="38">godori &#8212; Verification &amp; Reliability Scorecard</text>
+<text class="subtitle" x="28" y="58">Auto-generated via make verify-report &#183; go1.27.5 (darwin/arm64)</text>
+<rect class="card" x="24" y="76" width="219" height="84" rx="10" />
+<rect x="24" y="76" width="219" height="4" rx="2" fill="#10B981" />
+<text class="kpi-label" x="38" y="99">Precision</text>
+<text class="kpi-val" x="38" y="131">100.0%</text>
+<text class="kpi-sub" x="38" y="149">TP=14, FP=0</text>
+<rect class="card" x="255" y="76" width="219" height="84" rx="10" />
+<rect x="255" y="76" width="219" height="4" rx="2" fill="#38BDF8" />
+<text class="kpi-label" x="269" y="99">Recall</text>
+<text class="kpi-val" x="269" y="131">100.0%</text>
+<text class="kpi-sub" x="269" y="149">14/14 rules, FN=0</text>
+<rect class="card" x="486" y="76" width="219" height="84" rx="10" />
+<rect x="486" y="76" width="219" height="4" rx="2" fill="#A78BFA" />
+<text class="kpi-label" x="500" y="99">False Positive Rate</text>
+<text class="kpi-val" x="500" y="131">0.0%</text>
+<text class="kpi-sub" x="500" y="149">TN=14, clean-service=0</text>
+<rect class="card" x="717" y="76" width="219" height="84" rx="10" />
+<rect x="717" y="76" width="219" height="4" rx="2" fill="#10B981" />
+<text class="kpi-label" x="731" y="99">Self-Dogfood High</text>
+<text class="kpi-val" x="731" y="131">0</text>
+<text class="kpi-sub" x="731" y="149">0 B padding waste</text>
+<rect class="card" x="24" y="178" width="444" height="268" rx="10" />
+<text class="panel-title" x="42" y="206">Measured Fix Impact (Before &#8594; After)</text>
+<text class="label" x="42" y="228">Struct Padding (72B -&gt; 48B)</text>
+<rect class="track" x="42" y="236" width="320" height="14" rx="4" />
+<rect x="42" y="236" width="106" height="14" rx="4" fill="#38BDF8" />
+<text class="mono" x="372" y="247">-33.3%</text>
+<text class="label" x="42" y="282">String Concat (63 -&gt; 1 alloc)</text>
+<rect class="track" x="42" y="290" width="320" height="14" rx="4" />
+<rect x="42" y="290" width="314" height="14" rx="4" fill="#A78BFA" />
+<text class="mono" x="372" y="301">-98.4%</text>
+<text class="label" x="42" y="336">Slice Append (7 -&gt; 0 alloc)</text>
+<rect class="track" x="42" y="344" width="320" height="14" rx="4" />
+<rect x="42" y="344" width="320" height="14" rx="4" fill="#10B981" />
+<text class="mono" x="372" y="355">-100.0%</text>
+<text class="label" x="42" y="390">Cloud OOM Risks (3 -&gt; 0)</text>
+<rect class="track" x="42" y="398" width="320" height="14" rx="4" />
+<rect x="42" y="398" width="320" height="14" rx="4" fill="#10B981" />
+<text class="mono" x="372" y="409">-100.0%</text>
+<rect class="card" x="492" y="178" width="444" height="268" rx="10" />
+<text class="panel-title" x="510" y="206">Project Scan Findings &amp; Latency (--fast)</text>
+<rect x="510" y="217" width="9" height="9" rx="2" fill="#EF4444" /><text class="legend" x="523" y="225">High</text>
+<rect x="558" y="217" width="9" height="9" rx="2" fill="#F59E0B" /><text class="legend" x="571" y="225">Med</text>
+<rect x="604" y="217" width="9" height="9" rx="2" fill="#38BDF8" /><text class="legend" x="617" y="225">Low</text>
+<rect x="649" y="217" width="9" height="9" rx="2" fill="#10B981" /><text class="legend" x="662" y="225">0 FP Clean</text>
+<text class="label" x="510" y="252">leaky-app</text>
+<rect class="track" x="642" y="241" width="190" height="14" rx="4" />
+<rect x="642" y="241" width="73" height="14" rx="2" fill="#EF4444" />
+<rect x="715" y="241" width="21" height="14" rx="2" fill="#F59E0B" />
+<rect x="736" y="241" width="21" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="252">11 &#183; 624ms</text>
+<text class="label" x="510" y="285">http-api-service</text>
+<rect class="track" x="642" y="274" width="190" height="14" rx="4" />
+<rect x="642" y="274" width="84" height="14" rx="2" fill="#EF4444" />
+<rect x="726" y="274" width="42" height="14" rx="2" fill="#F59E0B" />
+<rect x="768" y="274" width="10" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="285">13 &#183; 570ms</text>
+<text class="label" x="510" y="318">oom-incident-lab</text>
+<rect class="track" x="642" y="307" width="190" height="14" rx="4" />
+<rect x="642" y="307" width="52" height="14" rx="2" fill="#EF4444" />
+<rect x="694" y="307" width="31" height="14" rx="2" fill="#F59E0B" />
+<text class="mono" x="840" y="318">8 &#183; 579ms</text>
+<text class="label" x="510" y="351">stream-pipeline</text>
+<rect class="track" x="642" y="340" width="190" height="14" rx="4" />
+<rect x="642" y="340" width="21" height="14" rx="2" fill="#EF4444" />
+<rect x="663" y="340" width="10" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="351">3 &#183; 317ms</text>
+<text class="label" x="510" y="384">clean-service</text>
+<rect class="track" x="642" y="373" width="190" height="14" rx="4" />
+<rect x="642" y="373" width="190" height="14" rx="4" fill="#10B981" />
+<text class="mono" x="840" y="384">0 FP &#183; 288ms</text>
+<text class="label" x="510" y="417">godori (self-dogfood)</text>
+<rect class="track" x="642" y="406" width="190" height="14" rx="4" />
+<rect x="642" y="406" width="52" height="14" rx="2" fill="#F59E0B" />
+<rect x="694" y="406" width="137" height="14" rx="2" fill="#38BDF8" />
+<text class="mono" x="840" y="417">18 &#183; 766ms</text>
+</svg>

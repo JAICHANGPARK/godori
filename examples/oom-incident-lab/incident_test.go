@@ -61,12 +61,16 @@ func TestIncidentHandlers(t *testing.T) {
 	}
 }
 
+var benchSink []byte
+
 func BenchmarkSubsliceRetention(b *testing.B) {
-	raw := make([]byte, 4096)
 	for range b.N {
+		raw := make([]byte, 4096)
+		raw[0] = 1
 		hdr := ExtractHeader(raw)
 		if len(hdr) != 32 {
 			b.Fatalf("unexpected header len %d", len(hdr))
 		}
+		benchSink = hdr
 	}
 }

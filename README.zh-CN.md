@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://pkg.go.dev/github.com/JAICHANGPARK/godori"><img src="https://pkg.go.dev/badge/github.com/JAICHANGPARK/godori.svg" alt="Go Reference" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -23,6 +24,16 @@
 1. **堆逃逸分析与 8B 结构体内存块可视化** (`-gcflags="-m=2"` 去重分类 + 内存对齐前后对比)
 2. **Goroutine 启动地图与 14 项静态风险检测** (`go`、`wg.Go`、`errgroup.Go` 与云原生 OOM 规则)
 3. **Go 1.27 `goroutineleak` + `MemStats` 内存块分布 + 容器 OOM 倒计时 (ETA)**
+
+---
+
+## 验证与可靠性指标
+
+14 项静态规则准确率（`Precision = 100.0%` / `Recall = 100.0%` / `FPR = 0.0%`）及修复前后优化收益均由 [`evals/eval_test.go`](./evals/eval_test.go) 自动实测生成（本地复现: `make verify` / 详情: [`docs/VERIFICATION.md`](./docs/VERIFICATION.md)）：
+
+<p align="center">
+  <img src="./docs/assets/reliability-scorecard.svg" alt="godori Verification and Reliability Scorecard" width="100%" />
+</p>
 
 ---
 
