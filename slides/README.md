@@ -3,6 +3,7 @@
 공식 **[External] DevFest 2026 - Presentation Template**을 기반으로 제작한 13장 발표 슬라이드입니다.
 
 - **Google Slides**: https://docs.google.com/presentation/d/1ZM6XzIejBj2PCBJ05fXTvCKSDxP2ldcCWUJDGe6weQQ/edit
+- **GitHub QR 이미지**: [qr-godori.png](./qr-godori.png) (`https://github.com/JAICHANGPARK/godori`)
 - **오프라인 PDF**: [godori-devfest-2026.pdf](./godori-devfest-2026.pdf)
 - **오프라인 PPTX**: [godori-devfest-2026.pptx](./godori-devfest-2026.pptx)
 
