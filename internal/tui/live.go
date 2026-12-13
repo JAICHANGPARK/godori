@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
 	"github.com/JAICHANGPARK/godori/internal/format"
+	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 )
 
@@ -38,6 +39,7 @@ type LiveModel struct {
 	paused  bool
 	loading bool
 	err     error
+	lang    i18n.Lang
 
 	baseline *model.PprofReport
 	current  *model.PprofReport
@@ -50,8 +52,16 @@ func NewLiveModel(ctx context.Context, baseURL string, interval time.Duration) L
 
 // NewLiveModelWithOptions constructs a LiveModel with custom pprof and OOM options.
 func NewLiveModelWithOptions(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions) LiveModel {
+	return NewLiveModelWithOptionsAndLang(ctx, baseURL, interval, opts, i18n.LangEN)
+}
+
+// NewLiveModelWithOptionsAndLang constructs a LiveModel with custom pprof, OOM, and language options.
+func NewLiveModelWithOptionsAndLang(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) LiveModel {
 	if interval <= 0 {
 		interval = 2 * time.Second
+	}
+	if lang == "" {
+		lang = i18n.LangEN
 	}
 	return LiveModel{
 		ctx:      ctx,
@@ -61,6 +71,7 @@ func NewLiveModelWithOptions(ctx context.Context, baseURL string, interval time.
 		width:    120,
 		height:   36,
 		loading:  true,
+		lang:     lang,
 	}
 }
 
@@ -71,7 +82,12 @@ func RunLivePprofTUI(ctx context.Context, baseURL string, interval time.Duration
 
 // RunLivePprofTUIWithOptions launches the live pprof monitor TUI with OOM options.
 func RunLivePprofTUIWithOptions(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions) error {
-	m := NewLiveModelWithOptions(ctx, baseURL, interval, opts)
+	return RunLivePprofTUIWithOptionsAndLang(ctx, baseURL, interval, opts, i18n.LangEN)
+}
+
+// RunLivePprofTUIWithOptionsAndLang launches the live pprof monitor TUI with OOM and language options.
+func RunLivePprofTUIWithOptionsAndLang(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) error {
+	m := NewLiveModelWithOptionsAndLang(ctx, baseURL, interval, opts, lang)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	_, err := p.Run()
 	return err
@@ -137,6 +153,9 @@ func (m LiveModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case " ":
 			m.paused = !m.paused
 			return m, nil
+		case "L":
+			m.lang = i18n.NextLang(m.lang)
+			return m, nil
 		case "b":
 			if m.current != nil {
 				m.baseline = m.current
@@ -189,9 +208,10 @@ func (m LiveModel) View() string {
 	if m.paused {
 		status = "PAUSED"
 	}
-	b.WriteString(styleHeader.Render("godori live pprof") + "  " + styleMuted.Render(m.baseURL) + "  " + styleMed.Render("["+status+"]") + "\n")
+	b.WriteString(styleHeader.Render("godori live pprof") + "  " + styleMuted.Render(m.baseURL) + "  " + styleMed.Render("["+status+"]") + "  " + styleLow.Render("["+i18n.LangLabel(m.lang)+"]") + "\n")
 
-	for i, name := range []string{"1 Goroutine Clusters & Leaks", "2 Heap & Memory Blocks"} {
+	for i, key := range []string{"live.tab.goroutines", "live.tab.heap"} {
+		name := i18n.T(m.lang, key)
 		if i == m.pane {
 			b.WriteString(styleTabActive.Render(name))
 		} else {
@@ -205,7 +225,7 @@ func (m LiveModel) View() string {
 		b.WriteString(styleBannerErr.Render("Error: "+m.err.Error()) + "\n")
 	}
 	if m.current == nil {
-		b.WriteString("\n" + styleBox.Width(m.width-2).Render("Connecting to pprof endpoint..."))
+		b.WriteString("\n" + styleBox.Width(m.width-2).Render(i18n.T(m.lang, "tui.live.connecting")))
 		b.WriteString("\n" + m.liveHelpBar())
 		return b.String()
 	}
@@ -218,8 +238,8 @@ func (m LiveModel) View() string {
 	}
 
 	summary := fmt.Sprintf(
-		"Goroutines: %d (%+d)   Heap Inuse: %s (%+d B)   Heap Alloc: %s   goroutineleak: %v (confirmed: %d)   Updated: %s",
-		m.current.TotalGoroutines, gDelta,
+		"%s: %d (%+d)   Heap Inuse: %s (%+d B)   Heap Alloc: %s   goroutineleak: %v (%d)   %s",
+		i18n.T(m.lang, "kpi.goroutines"), m.current.TotalGoroutines, gDelta,
 		format.HumanBytes(m.current.TotalInuseBytes), hDelta,
 		format.HumanBytes(m.current.TotalAllocBytes),
 		m.current.LeakProfileSupported, len(m.current.ConfirmedLeaks),
@@ -228,7 +248,7 @@ func (m LiveModel) View() string {
 	b.WriteString(styleBox.Width(m.width-2).Render(summary) + "\n")
 
 	if len(m.current.ConfirmedLeaks) > 0 {
-		b.WriteString(styleHigh.Render(fmt.Sprintf("ALERT: Go 1.27 goroutineleak detected %d leaked cluster(s)!", len(m.current.ConfirmedLeaks))) + "\n")
+		b.WriteString(styleHigh.Render(fmt.Sprintf(i18n.T(m.lang, "tui.live.alert_leak"), len(m.current.ConfirmedLeaks))) + "\n")
 	}
 
 	if r := m.current.OOMRisk; r != nil && r.Level != "ok" {
@@ -274,7 +294,7 @@ func (m LiveModel) viewLiveGoroutines(bodyH int) string {
 	all = append(all, m.current.ConfirmedLeaks...)
 	all = append(all, m.current.GoroutineClusters...)
 	if len(all) == 0 {
-		return styleBox.Width(m.width-2).Height(bodyH).Render("No goroutines found.")
+		return styleBox.Width(m.width-2).Height(bodyH).Render(i18n.T(m.lang, "tui.live.no_goroutines"))
 	}
 	cur := min(m.cursor, len(all)-1)
 	sel := all[cur]
@@ -294,13 +314,13 @@ func (m LiveModel) viewLiveGoroutines(bodyH int) string {
 
 	var detail strings.Builder
 	if sel.IsConfirmedLeak {
-		detail.WriteString(styleHigh.Render("CONFIRMED GOROUTINE LEAK (Go 1.27 goroutineleak)") + "\n")
+		detail.WriteString(styleHigh.Render(i18n.T(m.lang, "tui.live.confirmed_leak")) + "\n")
 	}
 	detail.WriteString(fmt.Sprintf("State: %s | Count: %d | Max Wait: %dm\n", sel.State, sel.Count, sel.MaxWaitMinutes))
 	if len(sel.SampleIDs) > 0 {
 		detail.WriteString(fmt.Sprintf("Sample IDs: %v\n", sel.SampleIDs))
 	}
-	detail.WriteString("\nStack Trace:\n")
+	detail.WriteString("\n" + i18n.T(m.lang, "lbl.stack_trace") + "\n")
 	for _, frame := range sel.Stack {
 		detail.WriteString("  " + frame + "\n")
 	}
@@ -311,17 +331,17 @@ func (m LiveModel) viewLiveGoroutines(bodyH int) string {
 func (m LiveModel) viewLiveHeap(bodyH int) string {
 	var out strings.Builder
 	if m.current.MemBlocks != nil {
-		out.WriteString(styleHeader.Render("Go Runtime Memory Blocks (MemStats)") + "\n")
+		out.WriteString(styleHeader.Render(i18n.T(m.lang, "sec.runtime_mem_blocks")) + "\n")
 		out.WriteString(format.RenderRuntimeArenaBar(m.current.MemBlocks, 32) + "\n")
 	}
 	if len(m.current.SizeClasses) > 0 {
-		out.WriteString(styleHeader.Render("Heap Object Block Size Classes") + "\n")
+		out.WriteString(styleHeader.Render(i18n.T(m.lang, "sec.size_classes")) + "\n")
 		out.WriteString(format.RenderSizeClassBars(m.current.SizeClasses, 24) + "\n")
 	}
 
-	out.WriteString(styleHeader.Render("Top Inuse Heap Functions") + "\n")
+	out.WriteString(styleHeader.Render(i18n.T(m.lang, "sec.top_heap_inuse")) + "\n")
 	if len(m.current.TopInuseSpace) == 0 {
-		out.WriteString(styleMuted.Render("  No heap samples available.") + "\n")
+		out.WriteString(styleMuted.Render("  "+i18n.T(m.lang, "tui.live.no_heap")) + "\n")
 	} else {
 		baseMap := make(map[string]int64)
 		if m.baseline != nil {
@@ -349,5 +369,5 @@ func (m LiveModel) viewLiveHeap(bodyH int) string {
 }
 
 func (m LiveModel) liveHelpBar() string {
-	return styleMuted.Render("1/2/tab: pane | j/k: select | space: pause/resume | b: reset baseline | r: refresh | q: quit")
+	return styleMuted.Render(i18n.T(m.lang, "tui.live.help"))
 }

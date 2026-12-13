@@ -4,6 +4,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
 [![GDG DevFest 2026](https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white)](./slides/README.md)
 
+[English](./README.md) | [한국어](./README.ko.md) | [日本語](./README.ja.md) | [中文](./README.zh-CN.md)
+
 > **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
 > **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.
 
@@ -90,8 +92,9 @@ godori scan ./examples/leaky-app --format json
 godori padding ./examples/leaky-app
 godori bench ./examples/stream-pipeline
 
-# 5. Launch interactive 5-tab Bubble Tea TUI
+# 5. Launch interactive 5-tab Bubble Tea TUI (press `L` to cycle EN / 한국어 / 中文 / 日本語)
 godori tui ./examples/leaky-app
+godori scan --fast --lang ko ./examples/leaky-app
 ```
 
 ---

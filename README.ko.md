@@ -1,0 +1,83 @@
+# godori (고도리)
+
+[![Go Version](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![GDG DevFest 2026](https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white)](./slides/README.md)
+
+[English](./README.md) | [한국어](./README.ko.md) | [日本語](./README.ja.md) | [中文](./README.zh-CN.md)
+
+> **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
+> **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.
+
+`godori`는 대상 프로젝트의 코드를 **단 한 줄도 수정하지 않고** `go.mod` 디렉토리나 실시간 `pprof` 엔드포인트를 바로 분석하는 **단일 바이너리 Go 1.27 메모리·고루틴 분석 도구**입니다 (CLI + Bubble Tea TUI + Antigravity Agent Skill).
+
+---
+
+## 기존 도구 대비 차별점
+
+| 기능 | `go tool pprof` | `golangci-lint` / `fieldalignment` | `uber-go/goleak` | **`godori`** |
+| :--- | :---: | :---: | :---: | :---: |
+| 코드 수정 없는 프로젝트 즉시 스캔 | - | 지원 | - | **지원** |
+| 8바이트 Struct 메모리 블록 (Before/After) | - | 텍스트 경고만 제공 | - | **지원 (CLI + TUI)** |
+| 컴파일러 `-gcflags="-m=2"` 중복 제거·분류 | - | - | - | **지원** |
+| 고루틴 스폰 맵 (`go`, `wg.Go`, `errgroup.Go`) | - | 일부 | 런타임만 | **지원** |
+| 클라우드 OOM 규칙 (`ReadAll`, `GOMEMLIMIT`, HTTP Body) | - | 일부 | - | **지원 (14개 규칙)** |
+| Go 1.27 `goroutineleak` + `MemStats` 아레나 + OOM ETA | 수동 | - | 테스트 전용 | **지원** |
+| 다국어 지원 (`--lang en/ko/zh/ja`, TUI `L` 키 전환) | - | - | - | **지원** |
+
+---
+
+## 설치 및 빠른 시작
+
+```bash
+# 최신 버전 설치
+go install -trimpath -ldflags="-s -w" github.com/JAICHANGPARK/godori/cmd/godori@latest
+
+# 또는 소스 빌드
+make build        # 전체 기능 (CLI + Bubble Tea TUI, ./bin/godori)
+make build-lite   # 경량 헤드리스 CLI (-tags notui, ./bin/godori-lite)
+```
+
+```bash
+# 1. 프로젝트 전체 스캔 (한국어 출력)
+godori scan --lang ko /path/to/your-go-project
+
+# 2. 초고속 CI 스캔 (~50-160ms, 컴파일러 빌드 생략)
+godori scan --fast --fail-on high /path/to/your-go-project
+
+# 3. 8바이트 메모리 블록 & 벤치마크 확인
+godori padding --lang ko ./examples/leaky-app
+godori bench --lang ko ./examples/stream-pipeline
+
+# 4. 인터랙티브 TUI 실행 (`L` 키로 EN / 한국어 / 中文 / 日本語 실시간 전환)
+godori tui --lang ko ./examples/leaky-app
+```
+
+---
+
+## 클라우드 · Kubernetes OOM 디버깅
+
+```bash
+# Kubernetes Pod 포트 포워딩
+kubectl port-forward pod/my-api-7d9f8 6060:6060
+
+# 컨테이너 메모리 한도 기준 실시간 Diff + 강제 GC + OOM 위험 게이트
+godori pprof http://localhost:6060 --diff 5s --gc --mem-limit 512MiB --fail-on-leak --lang ko
+
+# 실시간 TUI 모니터링
+godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc --lang ko
+```
+
+- **`OOM_MISSING_MEMLIMIT`**: `go.mod`, `Dockerfile`, `*.yaml`, `debug.SetMemoryLimit`을 검사해 컨테이너 환경에서 `GOMEMLIMIT` 누락 경고
+- **OOM 도달 예상 시간 (ETA)**: `--diff` + `--mem-limit` 조합으로 현재 힙 증가 속도 기준 OOM까지 남은 시간 계산
+- **클라우드 누수 정적 규칙**: `MEMORY_UNBOUNDED_READALL`, `RESOURCE_UNCLOSED_HTTP_BODY`, `MEMORY_UNBOUNDED_MAP_GROWTH`, `MEMORY_SUBSLICE_RETENTION`
+
+---
+
+## 예제 프로젝트 (`examples/`) & 발표 자료 (`slides/`)
+
+- `examples/leaky-app`: 종합 누수/이스케이프/패딩 + `--serve :6060` 라이브 `pprof`
+- `examples/http-api-service`: 멀티 패키지 웹 API (`cache`, `handler`, `worker`, `cmd/server`)
+- `examples/stream-pipeline`: 라이브러리 전용 모듈 (클로저/박싱/팬아웃 병목)
+- `examples/clean-service`: Go 1.27 모범 사례 (경고 **0건**, 패딩 **0건** 검증)
+- 발표 자료: [slides/README.md](./slides/README.md) | [PDF](./slides/godori-devfest-2026.pdf) | [PPTX](./slides/godori-devfest-2026.pptx)

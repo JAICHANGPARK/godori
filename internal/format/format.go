@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 )
 
@@ -46,87 +47,123 @@ func WriteJSON(w io.Writer, v any) error {
 	return err
 }
 
-// WriteScanReport writes a ScanReport in the requested format.
+// WriteScanReport writes a ScanReport in the requested format (English).
 func WriteScanReport(w io.Writer, r *model.ScanReport, f Format) error {
+	return WriteScanReportWithLang(w, r, f, i18n.LangEN)
+}
+
+// WriteScanReportWithLang writes a ScanReport in the requested format and language.
+func WriteScanReportWithLang(w io.Writer, r *model.ScanReport, f Format, lang i18n.Lang) error {
 	switch f {
 	case FormatJSON:
+		if lang != i18n.LangEN && r != nil && len(r.Findings) > 0 {
+			cloned := *r
+			cloned.Findings = localizeFindings(lang, r.Findings)
+			return WriteJSON(w, &cloned)
+		}
 		return WriteJSON(w, r)
 	case FormatMD:
-		return writeScanMarkdown(w, r)
+		return writeScanMarkdown(w, r, lang)
 	default:
-		return writeScanText(w, r)
+		return writeScanText(w, r, lang)
 	}
 }
 
-// WriteBenchReport writes a BenchReport in the requested format.
+// WriteBenchReport writes a BenchReport in the requested format (English).
 func WriteBenchReport(w io.Writer, r *model.BenchReport, f Format) error {
+	return WriteBenchReportWithLang(w, r, f, i18n.LangEN)
+}
+
+// WriteBenchReportWithLang writes a BenchReport in the requested format and language.
+func WriteBenchReportWithLang(w io.Writer, r *model.BenchReport, f Format, lang i18n.Lang) error {
 	switch f {
 	case FormatJSON:
 		return WriteJSON(w, r)
 	case FormatMD:
-		return writeBenchMarkdown(w, r)
+		return writeBenchMarkdown(w, r, lang)
 	default:
-		return writeBenchText(w, r)
+		return writeBenchText(w, r, lang)
 	}
 }
 
-// WritePprofReport writes a PprofReport in the requested format.
+// WritePprofReport writes a PprofReport in the requested format (English).
 func WritePprofReport(w io.Writer, r *model.PprofReport, f Format) error {
+	return WritePprofReportWithLang(w, r, f, i18n.LangEN)
+}
+
+// WritePprofReportWithLang writes a PprofReport in the requested format and language.
+func WritePprofReportWithLang(w io.Writer, r *model.PprofReport, f Format, lang i18n.Lang) error {
 	switch f {
 	case FormatJSON:
 		return WriteJSON(w, r)
 	case FormatMD:
-		return writePprofMarkdown(w, r)
+		return writePprofMarkdown(w, r, lang)
 	default:
-		return writePprofText(w, r)
+		return writePprofText(w, r, lang)
 	}
 }
 
-// WritePprofDiffReport writes a PprofDiffReport in the requested format.
+// WritePprofDiffReport writes a PprofDiffReport in the requested format (English).
 func WritePprofDiffReport(w io.Writer, r *model.PprofDiffReport, f Format) error {
+	return WritePprofDiffReportWithLang(w, r, f, i18n.LangEN)
+}
+
+// WritePprofDiffReportWithLang writes a PprofDiffReport in the requested format and language.
+func WritePprofDiffReportWithLang(w io.Writer, r *model.PprofDiffReport, f Format, lang i18n.Lang) error {
 	switch f {
 	case FormatJSON:
 		return WriteJSON(w, r)
 	case FormatMD:
-		return writePprofDiffMarkdown(w, r)
+		return writePprofDiffMarkdown(w, r, lang)
 	default:
-		return writePprofDiffText(w, r)
+		return writePprofDiffText(w, r, lang)
 	}
 }
 
-func writeScanText(w io.Writer, r *model.ScanReport) error {
+func localizeFindings(lang i18n.Lang, in []model.Finding) []model.Finding {
+	out := slices.Clone(in)
+	for i := range out {
+		title, msg, sug := i18n.LocalizeFinding(lang, out[i])
+		out[i].Title = title
+		out[i].Message = msg
+		out[i].Suggestion = sug
+	}
+	return out
+}
+
+func writeScanText(w io.Writer, r *model.ScanReport, lang i18n.Lang) error {
 	fmt.Fprintf(w, "godori scan: %s (%s, %s, %dms)\n", r.TargetDir, r.Pattern, r.GoVersion, r.Summary.DurationMS)
-	fmt.Fprintf(w, "Packages: %d | Heap Escapes: %d | Padding Savings: %d structs (%d B) | Goroutines: %d | Findings: %d (H:%d M:%d L:%d)\n\n",
-		r.Summary.AnalyzedPackages,
-		r.Summary.TotalEscapes,
-		r.Summary.TotalPaddingStructs,
-		r.Summary.TotalSavedBytes,
-		r.Summary.TotalGoroutineSpawns,
-		r.Summary.TotalFindings,
+	fmt.Fprintf(w, "%s: %d | %s: %d | %s: %d (%d B) | %s: %d | %s: %d (H:%d M:%d L:%d)\n\n",
+		i18n.T(lang, "kpi.packages"), r.Summary.AnalyzedPackages,
+		i18n.T(lang, "kpi.escapes"), r.Summary.TotalEscapes,
+		i18n.T(lang, "kpi.padding"), r.Summary.TotalPaddingStructs, r.Summary.TotalSavedBytes,
+		i18n.T(lang, "kpi.goroutines"), r.Summary.TotalGoroutineSpawns,
+		i18n.T(lang, "kpi.risks"), r.Summary.TotalFindings,
 		r.Summary.FindingsBySeverity["high"],
 		r.Summary.FindingsBySeverity["medium"],
 		r.Summary.FindingsBySeverity["low"],
 	)
 
 	if len(r.Findings) > 0 {
-		fmt.Fprintln(w, "=== Static Goroutine & Memory Risks ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.static_risks"))
 		for _, f := range r.Findings {
-			fmt.Fprintf(w, "  [%-6s] %-32s %s:%d  %s\n", strings.ToUpper(f.Severity), f.RuleID, f.RelFile, f.Line, f.Title)
-			fmt.Fprintf(w, "           Fix: %s\n", f.Suggestion)
+			title, _, sug := i18n.LocalizeFinding(lang, f)
+			fmt.Fprintf(w, "  [%-6s] %-32s %s:%d  %s\n", strings.ToUpper(f.Severity), f.RuleID, f.RelFile, f.Line, title)
+			fmt.Fprintf(w, "           %s: %s\n", i18n.T(lang, "lbl.fix"), sug)
 		}
 		fmt.Fprintln(w)
 	}
 
 	if len(r.PaddingIssues) > 0 {
-		fmt.Fprintln(w, "=== Struct Padding Optimizations ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.struct_padding"))
 		for i, p := range r.PaddingIssues {
-			fmt.Fprintf(w, "  %-28s %s:%d  %dB -> %dB (save %dB / %.1f%%)\n",
+			fmt.Fprintf(w, "  %-28s %s:%d  %dB -> %dB (-%dB / %.1f%%)\n",
 				p.StructName, p.RelFile, p.Line, p.CurrentSize, p.OptimalSize, p.SavedBytes, p.SavedPercent)
 			if i < 3 && len(p.CurrentBlocks) > 0 {
-				fmt.Fprintln(w, "  Current Memory Blocks:")
+				fmt.Fprintln(w, "  "+i18n.T(lang, "lbl.current_blocks"))
 				fmt.Fprint(w, RenderStructMemoryGrid(p.CurrentBlocks, p.CurrentSize, 8))
 				if len(p.OptimalBlocks) > 0 {
-					fmt.Fprintln(w, "  Optimal Memory Blocks:")
+					fmt.Fprintln(w, "  "+i18n.T(lang, "lbl.optimal_blocks"))
 					fmt.Fprint(w, RenderStructMemoryGrid(p.OptimalBlocks, p.OptimalSize, 8))
 				}
 			}
@@ -137,13 +174,13 @@ func writeScanText(w io.Writer, r *model.ScanReport) error {
 	if len(r.Escapes) > 0 {
 		hotFiles := topEscapeFiles(r.Escapes, 5)
 		if len(hotFiles) > 0 {
-			fmt.Fprintln(w, "=== Top Escape Hotspot Files ===")
+			fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.top_escape_files"))
 			for _, hf := range hotFiles {
-				fmt.Fprintf(w, "  %4d escapes  %s\n", hf.count, hf.file)
+				fmt.Fprintf(w, "  %4d  %s\n", hf.count, hf.file)
 			}
 			fmt.Fprintln(w)
 		}
-		fmt.Fprintf(w, "=== Heap Escapes (showing top %d of %d) ===\n", min(20, len(r.Escapes)), len(r.Escapes))
+		fmt.Fprintf(w, "=== %s (%d / %d) ===\n", i18n.T(lang, "sec.heap_escapes"), min(20, len(r.Escapes)), len(r.Escapes))
 		for _, e := range r.Escapes[:min(20, len(r.Escapes))] {
 			fmt.Fprintf(w, "  %-16s %s:%d:%d  %s\n", "["+e.Category+"]", e.RelFile, e.Line, e.Col, e.Summary)
 		}
@@ -151,7 +188,7 @@ func writeScanText(w io.Writer, r *model.ScanReport) error {
 	}
 
 	if len(r.GoroutineSpawns) > 0 {
-		fmt.Fprintf(w, "=== Goroutine Spawns (%d) ===\n", len(r.GoroutineSpawns))
+		fmt.Fprintf(w, "=== %s (%d) ===\n", i18n.T(lang, "sec.goroutine_spawns"), len(r.GoroutineSpawns))
 		for _, g := range r.GoroutineSpawns {
 			fmt.Fprintf(w, "  %s:%d  %s -> go %s  (inLoop=%v ctx=%v wg=%v limiter=%v)\n",
 				g.RelFile, g.Line, g.Caller, g.Target, g.InLoop, g.HasContext, g.HasWaitGroup, g.HasLimiter)
@@ -165,18 +202,19 @@ func writeScanText(w io.Writer, r *model.ScanReport) error {
 	return nil
 }
 
-func writeScanMarkdown(w io.Writer, r *model.ScanReport) error {
+func writeScanMarkdown(w io.Writer, r *model.ScanReport, lang i18n.Lang) error {
 	fmt.Fprintf(w, "# godori Scan Report\n\n")
 	fmt.Fprintf(w, "- **Target**: `%s` (`%s`)\n", r.TargetDir, r.Pattern)
-	fmt.Fprintf(w, "- **Go**: `%s` | **Packages**: %d | **Duration**: %dms\n\n", r.GoVersion, r.Summary.AnalyzedPackages, r.Summary.DurationMS)
+	fmt.Fprintf(w, "- **Go**: `%s` | **%s**: %d | **%s**: %dms\n\n", r.GoVersion, i18n.T(lang, "kpi.packages"), r.Summary.AnalyzedPackages, i18n.T(lang, "kpi.scan"), r.Summary.DurationMS)
 
 	fmt.Fprintln(w, "## Summary")
 	fmt.Fprintln(w, "| Metric | Value |")
 	fmt.Fprintln(w, "| :--- | ---: |")
-	fmt.Fprintf(w, "| Heap Escapes | %d |\n", r.Summary.TotalEscapes)
-	fmt.Fprintf(w, "| Struct Padding Opportunities | %d (%d B saveable) |\n", r.Summary.TotalPaddingStructs, r.Summary.TotalSavedBytes)
-	fmt.Fprintf(w, "| Goroutine Spawns | %d |\n", r.Summary.TotalGoroutineSpawns)
-	fmt.Fprintf(w, "| Risk Findings (High / Med / Low) | %d (%d / %d / %d) |\n\n",
+	fmt.Fprintf(w, "| %s | %d |\n", i18n.T(lang, "kpi.escapes"), r.Summary.TotalEscapes)
+	fmt.Fprintf(w, "| %s | %d (%d B) |\n", i18n.T(lang, "kpi.padding"), r.Summary.TotalPaddingStructs, r.Summary.TotalSavedBytes)
+	fmt.Fprintf(w, "| %s | %d |\n", i18n.T(lang, "kpi.goroutines"), r.Summary.TotalGoroutineSpawns)
+	fmt.Fprintf(w, "| %s (H / M / L) | %d (%d / %d / %d) |\n\n",
+		i18n.T(lang, "kpi.risks"),
 		r.Summary.TotalFindings,
 		r.Summary.FindingsBySeverity["high"],
 		r.Summary.FindingsBySeverity["medium"],
@@ -184,18 +222,19 @@ func writeScanMarkdown(w io.Writer, r *model.ScanReport) error {
 	)
 
 	if len(r.Findings) > 0 {
-		fmt.Fprintln(w, "## Findings")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.static_risks"))
 		fmt.Fprintln(w, "| Severity | Rule | Location | Title | Suggestion |")
 		fmt.Fprintln(w, "| :--- | :--- | :--- | :--- | :--- |")
 		for _, f := range r.Findings {
+			title, _, sug := i18n.LocalizeFinding(lang, f)
 			fmt.Fprintf(w, "| %s | `%s` | `%s:%d` | %s | %s |\n",
-				strings.ToUpper(f.Severity), f.RuleID, f.RelFile, f.Line, f.Title, f.Suggestion)
+				strings.ToUpper(f.Severity), f.RuleID, f.RelFile, f.Line, title, sug)
 		}
 		fmt.Fprintln(w)
 	}
 
 	if len(r.PaddingIssues) > 0 {
-		fmt.Fprintln(w, "## Struct Padding")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.struct_padding"))
 		fmt.Fprintln(w, "| Struct | Location | Current | Optimal | Saved |")
 		fmt.Fprintln(w, "| :--- | :--- | ---: | ---: | ---: |")
 		for _, p := range r.PaddingIssues {
@@ -208,10 +247,10 @@ func writeScanMarkdown(w io.Writer, r *model.ScanReport) error {
 				break
 			}
 			fmt.Fprintf(w, "### `%s` Memory Blocks (%d B -> %d B)\n\n```text\n", p.StructName, p.CurrentSize, p.OptimalSize)
-			fmt.Fprintln(w, "Current:")
+			fmt.Fprintln(w, i18n.T(lang, "lbl.current_blocks"))
 			fmt.Fprint(w, RenderStructMemoryGrid(p.CurrentBlocks, p.CurrentSize, 8))
 			if len(p.OptimalBlocks) > 0 {
-				fmt.Fprintln(w, "Optimal:")
+				fmt.Fprintln(w, i18n.T(lang, "lbl.optimal_blocks"))
 				fmt.Fprint(w, RenderStructMemoryGrid(p.OptimalBlocks, p.OptimalSize, 8))
 			}
 			fmt.Fprintln(w, "```")
@@ -222,7 +261,7 @@ func writeScanMarkdown(w io.Writer, r *model.ScanReport) error {
 	if len(r.Escapes) > 0 {
 		hotFiles := topEscapeFiles(r.Escapes, 5)
 		if len(hotFiles) > 0 {
-			fmt.Fprintln(w, "## Top Escape Hotspot Files")
+			fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.top_escape_files"))
 			fmt.Fprintln(w, "| File | Escapes |")
 			fmt.Fprintln(w, "| :--- | ---: |")
 			for _, hf := range hotFiles {
@@ -230,7 +269,7 @@ func writeScanMarkdown(w io.Writer, r *model.ScanReport) error {
 			}
 			fmt.Fprintln(w)
 		}
-		fmt.Fprintf(w, "## Top Heap Escapes (%d total)\n", len(r.Escapes))
+		fmt.Fprintf(w, "## %s (%d)\n", i18n.T(lang, "sec.heap_escapes"), len(r.Escapes))
 		fmt.Fprintln(w, "| Category | Location | Diagnostic |")
 		fmt.Fprintln(w, "| :--- | :--- | :--- |")
 		for _, e := range r.Escapes[:min(30, len(r.Escapes))] {
@@ -241,10 +280,10 @@ func writeScanMarkdown(w io.Writer, r *model.ScanReport) error {
 	return nil
 }
 
-func writeBenchText(w io.Writer, r *model.BenchReport) error {
+func writeBenchText(w io.Writer, r *model.BenchReport, lang i18n.Lang) error {
 	fmt.Fprintf(w, "godori bench: %s (pattern=%s, bench=%s, %dms)\n\n", r.TargetDir, r.Pattern, r.BenchPattern, r.DurationMS)
 	if len(r.Benchmarks) > 0 {
-		fmt.Fprintln(w, "=== Benchmarks ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.benchmarks"))
 		for _, b := range r.Benchmarks {
 			fmt.Fprintf(w, "  %-36s %10d iters  %10.1f ns/op  %8d B/op  %6d allocs/op\n",
 				b.Name, b.Iterations, b.NsPerOp, b.BytesPerOp, b.AllocsPerOp)
@@ -252,12 +291,12 @@ func writeBenchText(w io.Writer, r *model.BenchReport) error {
 		fmt.Fprintln(w)
 	}
 	if len(r.SizeClasses) > 0 {
-		fmt.Fprintln(w, "=== Heap Object Block Size Classes ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.size_classes"))
 		fmt.Fprint(w, RenderSizeClassBars(r.SizeClasses, 24))
 		fmt.Fprintln(w)
 	}
 	if len(r.TopAllocSpace) > 0 {
-		fmt.Fprintln(w, "=== Top alloc_space (pprof) ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.top_alloc_space"))
 		for _, fn := range r.TopAllocSpace {
 			fmt.Fprintf(w, "  %-48s flat=%s  cum=%s\n", fn.Function, HumanBytes(fn.FlatBytes), HumanBytes(fn.CumBytes))
 		}
@@ -269,10 +308,10 @@ func writeBenchText(w io.Writer, r *model.BenchReport) error {
 	return nil
 }
 
-func writeBenchMarkdown(w io.Writer, r *model.BenchReport) error {
+func writeBenchMarkdown(w io.Writer, r *model.BenchReport, lang i18n.Lang) error {
 	fmt.Fprintf(w, "# godori Benchmark & Allocation Report\n\n")
 	if len(r.Benchmarks) > 0 {
-		fmt.Fprintln(w, "## Benchmarks")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.benchmarks"))
 		fmt.Fprintln(w, "| Name | Iterations | ns/op | B/op | allocs/op |")
 		fmt.Fprintln(w, "| :--- | ---: | ---: | ---: | ---: |")
 		for _, b := range r.Benchmarks {
@@ -281,14 +320,14 @@ func writeBenchMarkdown(w io.Writer, r *model.BenchReport) error {
 		fmt.Fprintln(w)
 	}
 	if len(r.SizeClasses) > 0 {
-		fmt.Fprintln(w, "## Heap Object Block Size Classes")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.size_classes"))
 		fmt.Fprintln(w, "```text")
 		fmt.Fprint(w, RenderSizeClassBars(r.SizeClasses, 24))
 		fmt.Fprintln(w, "```")
 		fmt.Fprintln(w)
 	}
 	if len(r.TopAllocSpace) > 0 {
-		fmt.Fprintln(w, "## Top `alloc_space` Functions")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.top_alloc_space"))
 		fmt.Fprintln(w, "| Function | Flat | Cumulative |")
 		fmt.Fprintln(w, "| :--- | ---: | ---: |")
 		for _, fn := range r.TopAllocSpace {
@@ -299,17 +338,17 @@ func writeBenchMarkdown(w io.Writer, r *model.BenchReport) error {
 	return nil
 }
 
-func writePprofText(w io.Writer, r *model.PprofReport) error {
+func writePprofText(w io.Writer, r *model.PprofReport, lang i18n.Lang) error {
 	fmt.Fprintf(w, "godori pprof: %s\n", r.Source)
-	fmt.Fprintf(w, "Goroutines: %d | Heap Inuse: %s | Heap Alloc: %s | goroutineleak supported: %v (confirmed leaks: %d)\n\n",
-		r.TotalGoroutines, HumanBytes(r.TotalInuseBytes), HumanBytes(r.TotalAllocBytes), r.LeakProfileSupported, len(r.ConfirmedLeaks))
+	fmt.Fprintf(w, "%s: %d | Heap Inuse: %s | Heap Alloc: %s | goroutineleak supported: %v (confirmed leaks: %d)\n\n",
+		i18n.T(lang, "kpi.goroutines"), r.TotalGoroutines, HumanBytes(r.TotalInuseBytes), HumanBytes(r.TotalAllocBytes), r.LeakProfileSupported, len(r.ConfirmedLeaks))
 
 	if r.OOMRisk != nil {
 		writeOOMRiskText(w, r.OOMRisk)
 	}
 
 	if len(r.ConfirmedLeaks) > 0 {
-		fmt.Fprintln(w, "=== Confirmed Goroutine Leaks (Go 1.27 goroutineleak) ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.confirmed_leaks"))
 		for _, c := range r.ConfirmedLeaks {
 			fmt.Fprintf(w, "  x%d [%s] %s\n", c.Count, c.State, firstStackFrame(c.Stack))
 		}
@@ -317,7 +356,7 @@ func writePprofText(w io.Writer, r *model.PprofReport) error {
 	}
 
 	if len(r.StateCounts) > 0 {
-		fmt.Fprintln(w, "=== Goroutine States ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.goroutine_states"))
 		keys := slices.Sorted(maps.Keys(r.StateCounts))
 		for _, k := range keys {
 			fmt.Fprintf(w, "  %-24s %d\n", k, r.StateCounts[k])
@@ -326,7 +365,7 @@ func writePprofText(w io.Writer, r *model.PprofReport) error {
 	}
 
 	if len(r.GoroutineClusters) > 0 {
-		fmt.Fprintf(w, "=== Top Goroutine Clusters (%d groups) ===\n", len(r.GoroutineClusters))
+		fmt.Fprintf(w, "=== %s (%d) ===\n", i18n.T(lang, "sec.goroutine_clusters"), len(r.GoroutineClusters))
 		for _, c := range r.GoroutineClusters[:min(10, len(r.GoroutineClusters))] {
 			fmt.Fprintf(w, "  x%-4d [%-14s wait=%dm] %s\n", c.Count, c.State, c.MaxWaitMinutes, firstStackFrame(c.Stack))
 		}
@@ -334,19 +373,19 @@ func writePprofText(w io.Writer, r *model.PprofReport) error {
 	}
 
 	if r.MemBlocks != nil {
-		fmt.Fprintln(w, "=== Go Runtime Memory Blocks (MemStats) ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.runtime_mem_blocks"))
 		fmt.Fprint(w, RenderRuntimeArenaBar(r.MemBlocks, 36))
 		fmt.Fprintln(w)
 	}
 
 	if len(r.SizeClasses) > 0 {
-		fmt.Fprintln(w, "=== Heap Object Block Size Classes ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.size_classes"))
 		fmt.Fprint(w, RenderSizeClassBars(r.SizeClasses, 24))
 		fmt.Fprintln(w)
 	}
 
 	if len(r.TopInuseSpace) > 0 {
-		fmt.Fprintln(w, "=== Top Heap Inuse ===")
+		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.top_heap_inuse"))
 		for _, fn := range r.TopInuseSpace[:min(10, len(r.TopInuseSpace))] {
 			fmt.Fprintf(w, "  %-48s flat=%s  cum=%s\n", fn.Function, HumanBytes(fn.FlatBytes), HumanBytes(fn.CumBytes))
 		}
@@ -359,10 +398,10 @@ func writePprofText(w io.Writer, r *model.PprofReport) error {
 	return nil
 }
 
-func writePprofMarkdown(w io.Writer, r *model.PprofReport) error {
+func writePprofMarkdown(w io.Writer, r *model.PprofReport, lang i18n.Lang) error {
 	fmt.Fprintf(w, "# godori pprof Report\n\n")
 	fmt.Fprintf(w, "- **Source**: `%s`\n", r.Source)
-	fmt.Fprintf(w, "- **Goroutines**: %d | **Heap Inuse**: %s | **Heap Alloc**: %s\n", r.TotalGoroutines, HumanBytes(r.TotalInuseBytes), HumanBytes(r.TotalAllocBytes))
+	fmt.Fprintf(w, "- **%s**: %d | **Heap Inuse**: %s | **Heap Alloc**: %s\n", i18n.T(lang, "kpi.goroutines"), r.TotalGoroutines, HumanBytes(r.TotalInuseBytes), HumanBytes(r.TotalAllocBytes))
 	fmt.Fprintf(w, "- **Go `goroutineleak` Supported**: %v (Confirmed Leaks: %d)\n\n", r.LeakProfileSupported, len(r.ConfirmedLeaks))
 
 	if r.OOMRisk != nil {
@@ -370,7 +409,7 @@ func writePprofMarkdown(w io.Writer, r *model.PprofReport) error {
 	}
 
 	if len(r.ConfirmedLeaks) > 0 {
-		fmt.Fprintln(w, "## Confirmed Goroutine Leaks")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.confirmed_leaks"))
 		for _, c := range r.ConfirmedLeaks {
 			fmt.Fprintf(w, "- **x%d** `[%s]` `%s`\n", c.Count, c.State, firstStackFrame(c.Stack))
 		}
@@ -378,7 +417,7 @@ func writePprofMarkdown(w io.Writer, r *model.PprofReport) error {
 	}
 
 	if len(r.GoroutineClusters) > 0 {
-		fmt.Fprintln(w, "## Goroutine Clusters")
+		fmt.Fprintf(w, "## %s\n", i18n.T(lang, "sec.goroutine_clusters"))
 		fmt.Fprintln(w, "| Count | State | Max Wait (m) | Top Frame |")
 		fmt.Fprintln(w, "| ---: | :--- | ---: | :--- |")
 		for _, c := range r.GoroutineClusters[:min(15, len(r.GoroutineClusters))] {
@@ -415,7 +454,7 @@ func writePprofMarkdown(w io.Writer, r *model.PprofReport) error {
 	return nil
 }
 
-func writePprofDiffText(w io.Writer, r *model.PprofDiffReport) error {
+func writePprofDiffText(w io.Writer, r *model.PprofDiffReport, _ i18n.Lang) error {
 	fmt.Fprintf(w, "godori pprof diff: %s (interval=%.1fs)\n", r.Source, r.IntervalSeconds)
 	fmt.Fprintf(w, "Goroutine Delta: %+d (now %d) | Heap Inuse Delta: %+d B (now %s)\n\n",
 		r.TotalGoroutineDelta, r.After.TotalGoroutines, r.TotalInuseBytesDelta, HumanBytes(r.After.TotalInuseBytes))
@@ -442,7 +481,7 @@ func writePprofDiffText(w io.Writer, r *model.PprofDiffReport) error {
 	return nil
 }
 
-func writePprofDiffMarkdown(w io.Writer, r *model.PprofDiffReport) error {
+func writePprofDiffMarkdown(w io.Writer, r *model.PprofDiffReport, _ i18n.Lang) error {
 	fmt.Fprintf(w, "# godori pprof Diff Report\n\n")
 	fmt.Fprintf(w, "- **Source**: `%s` (interval: %.1fs)\n", r.Source, r.IntervalSeconds)
 	fmt.Fprintf(w, "- **Goroutine Delta**: %+d (now %d)\n", r.TotalGoroutineDelta, r.After.TotalGoroutines)

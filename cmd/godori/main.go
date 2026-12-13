@@ -15,6 +15,7 @@ import (
 
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
 	"github.com/JAICHANGPARK/godori/internal/format"
+	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 	"golang.org/x/tools/go/packages"
 )
@@ -114,11 +115,16 @@ func cmdScan(ctx context.Context, args []string) error {
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
 	tests := fs.Bool("tests", false, "include test files in static AST/type analysis")
 	fast := fs.Bool("fast", false, "skip compiler escape build for ultra-fast AST/padding scan")
+	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
 	failOn := fs.String("fail-on", "", "exit code 3 if findings meet severity threshold: high, medium, low")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
 	}
 	f, err := format.ParseFormat(*outFmt)
+	if err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
 	if err != nil {
 		return err
 	}
@@ -136,7 +142,7 @@ func cmdScan(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := writeToOutput(*outFile, func(w io.Writer) error {
-		return format.WriteScanReport(w, report, f)
+		return format.WriteScanReportWithLang(w, report, f, lang)
 	}); err != nil {
 		return err
 	}
@@ -148,10 +154,15 @@ func cmdEscape(ctx context.Context, args []string) error {
 	pattern := fs.String("pattern", "./...", "Go package pattern")
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
 	}
 	f, err := format.ParseFormat(*outFmt)
+	if err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
 	if err != nil {
 		return err
 	}
@@ -181,7 +192,7 @@ func cmdEscape(ctx context.Context, args []string) error {
 		},
 	}
 	return writeToOutput(*outFile, func(w io.Writer) error {
-		return format.WriteScanReport(w, rep, f)
+		return format.WriteScanReportWithLang(w, rep, f, lang)
 	})
 }
 
@@ -190,10 +201,15 @@ func cmdPadding(ctx context.Context, args []string) error {
 	pattern := fs.String("pattern", "./...", "Go package pattern")
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
 	}
 	f, err := format.ParseFormat(*outFmt)
+	if err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
 	if err != nil {
 		return err
 	}
@@ -229,7 +245,7 @@ func cmdPadding(ctx context.Context, args []string) error {
 		},
 	}
 	return writeToOutput(*outFile, func(w io.Writer) error {
-		return format.WriteScanReport(w, rep, f)
+		return format.WriteScanReportWithLang(w, rep, f, lang)
 	})
 }
 
@@ -239,10 +255,15 @@ func cmdGoroutines(ctx context.Context, args []string) error {
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
 	failOn := fs.String("fail-on", "", "exit code 3 if findings meet severity threshold: high, medium, low")
+	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
 	}
 	f, err := format.ParseFormat(*outFmt)
+	if err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
 	if err != nil {
 		return err
 	}
@@ -281,7 +302,7 @@ func cmdGoroutines(ctx context.Context, args []string) error {
 		},
 	}
 	if err := writeToOutput(*outFile, func(w io.Writer) error {
-		return format.WriteScanReport(w, rep, f)
+		return format.WriteScanReportWithLang(w, rep, f, lang)
 	}); err != nil {
 		return err
 	}
@@ -295,10 +316,15 @@ func cmdBench(ctx context.Context, args []string) error {
 	benchTime := fs.String("benchtime", "300ms", "benchmark duration passed to -benchtime")
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
 	}
 	f, err := format.ParseFormat(*outFmt)
+	if err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
 	if err != nil {
 		return err
 	}
@@ -313,7 +339,7 @@ func cmdBench(ctx context.Context, args []string) error {
 		return err
 	}
 	return writeToOutput(*outFile, func(w io.Writer) error {
-		return format.WriteBenchReport(w, rep, f)
+		return format.WriteBenchReportWithLang(w, rep, f, lang)
 	})
 }
 
@@ -329,10 +355,15 @@ func cmdPprof(ctx context.Context, args []string) error {
 	maxHeapMB := fs.Int64("max-heap-mb", 0, "exit code 3 if live heap usage exceeds this threshold in MiB")
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	langStr := fs.String("lang", "", "output language: en, ko, zh, ja (default auto/en)")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
 	}
 	f, err := format.ParseFormat(*outFmt)
+	if err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
 	if err != nil {
 		return err
 	}
@@ -352,7 +383,7 @@ func cmdPprof(ctx context.Context, args []string) error {
 		}
 		rep.OOMRisk = analyzer.EvaluateOOMRisk(rep, memLimitBytes)
 		if err := writeToOutput(*outFile, func(w io.Writer) error {
-			return format.WritePprofReport(w, rep, f)
+			return format.WritePprofReportWithLang(w, rep, f, lang)
 		}); err != nil {
 			return err
 		}
@@ -370,7 +401,7 @@ func cmdPprof(ctx context.Context, args []string) error {
 			return err
 		}
 		if err := writeToOutput(*outFile, func(w io.Writer) error {
-			return format.WritePprofDiffReport(w, diffRep, f)
+			return format.WritePprofDiffReportWithLang(w, diffRep, f, lang)
 		}); err != nil {
 			return err
 		}
@@ -382,7 +413,7 @@ func cmdPprof(ctx context.Context, args []string) error {
 		return err
 	}
 	if err := writeToOutput(*outFile, func(w io.Writer) error {
-		return format.WritePprofReport(w, rep, f)
+		return format.WritePprofReportWithLang(w, rep, f, lang)
 	}); err != nil {
 		return err
 	}
@@ -396,7 +427,12 @@ func cmdTUI(ctx context.Context, args []string) error {
 	interval := fs.Duration("interval", 2*time.Second, "polling interval in live pprof TUI mode")
 	memLimitStr := fs.String("mem-limit", "", "memory limit for live OOM risk assessment (e.g. 512MiB)")
 	forceGC := fs.Bool("gc", false, "force GC (?gc=1) on live heap polls")
+	langStr := fs.String("lang", "", "UI language: en, ko, zh, ja (default auto/en)")
 	if err := parseFlagsPermissive(fs, args); err != nil {
+		return err
+	}
+	lang, err := i18n.ParseLang(*langStr)
+	if err != nil {
 		return err
 	}
 	memLimitBytes, err := analyzer.ParseByteSize(*memLimitStr)
@@ -408,10 +444,10 @@ func cmdTUI(ctx context.Context, args []string) error {
 		return runLivePprofTUIWithOptions(ctx, *pprofURL, *interval, analyzer.PprofOptions{
 			ForceGC:       *forceGC,
 			MemLimitBytes: memLimitBytes,
-		})
+		}, lang)
 	}
 	dir := argOrDot(fs.Args())
-	return runProjectTUI(ctx, dir, *pattern)
+	return runProjectTUI(ctx, dir, *pattern, lang)
 }
 
 func validateFailOn(failOn string) error {

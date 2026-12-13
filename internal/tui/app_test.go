@@ -84,6 +84,25 @@ func TestProjectModelNavigationAndView(t *testing.T) {
 	if len(m.filteredEscapes()) != 1 {
 		t.Fatalf("expected 1 filtered escape, got %d", len(m.filteredEscapes()))
 	}
+
+	// Language switch test (L key cycles en -> ko -> zh -> ja -> en)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyEsc})
+	m = updated.(Model)
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("L")})
+	m = updated.(Model)
+	if view := m.View(); !strings.Contains(view, "[한국어]") {
+		t.Fatalf("expected Korean badge after pressing L, got:\n%s", view)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("L")})
+	m = updated.(Model)
+	if view := m.View(); !strings.Contains(view, "[中文]") {
+		t.Fatalf("expected Chinese badge after pressing L twice, got:\n%s", view)
+	}
+	updated, _ = m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("L")})
+	m = updated.(Model)
+	if view := m.View(); !strings.Contains(view, "[日本語]") {
+		t.Fatalf("expected Japanese badge after pressing L three times, got:\n%s", view)
+	}
 }
 
 func TestLiveModelView(t *testing.T) {

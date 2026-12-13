@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
 	"github.com/JAICHANGPARK/godori/internal/format"
+	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 )
 
@@ -39,12 +40,12 @@ var (
 	}
 )
 
-var tabNames = []string{
-	"1 Overview",
-	"2 Heap Escapes",
-	"3 Memory Blocks",
-	"4 Goroutines & Risks",
-	"5 Bench / Runtime",
+var tabKeys = []string{
+	"tab.overview",
+	"tab.escapes",
+	"tab.blocks",
+	"tab.goroutines",
+	"tab.bench",
 }
 
 // ScanDoneMsg carries the completed project scan result or error to Model.
@@ -86,11 +87,20 @@ type Model struct {
 	filtering bool
 	filter    string
 
+	lang    i18n.Lang
 	cursors [5]int
 }
 
 // NewProjectModel constructs a Model for the given target directory and Go package pattern.
 func NewProjectModel(ctx context.Context, targetDir, pattern string) Model {
+	return NewProjectModelWithLang(ctx, targetDir, pattern, i18n.LangEN)
+}
+
+// NewProjectModelWithLang constructs a Model with an explicit initial language.
+func NewProjectModelWithLang(ctx context.Context, targetDir, pattern string, lang i18n.Lang) Model {
+	if lang == "" {
+		lang = i18n.LangEN
+	}
 	return Model{
 		ctx:       ctx,
 		targetDir: targetDir,
@@ -98,12 +108,18 @@ func NewProjectModel(ctx context.Context, targetDir, pattern string) Model {
 		width:     120,
 		height:    36,
 		scanning:  true,
+		lang:      lang,
 	}
 }
 
 // RunProjectTUI launches the interactive project analyzer TUI.
 func RunProjectTUI(ctx context.Context, targetDir, pattern string) error {
-	m := NewProjectModel(ctx, targetDir, pattern)
+	return RunProjectTUIWithLang(ctx, targetDir, pattern, i18n.LangEN)
+}
+
+// RunProjectTUIWithLang launches the interactive project analyzer TUI with a chosen language.
+func RunProjectTUIWithLang(ctx context.Context, targetDir, pattern string, lang i18n.Lang) error {
+	m := NewProjectModelWithLang(ctx, targetDir, pattern, lang)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithContext(ctx))
 	_, err := p.Run()
 	return err
@@ -171,12 +187,15 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.clampCursor()
 			return m, nil
 		case "tab", "right", "l":
-			m.activeTab = (m.activeTab + 1) % len(tabNames)
+			m.activeTab = (m.activeTab + 1) % len(tabKeys)
 			m.clampCursor()
 			return m, nil
 		case "shift+tab", "left", "h":
-			m.activeTab = (m.activeTab - 1 + len(tabNames)) % len(tabNames)
+			m.activeTab = (m.activeTab - 1 + len(tabKeys)) % len(tabKeys)
 			m.clampCursor()
+			return m, nil
+		case "L":
+			m.lang = i18n.NextLang(m.lang)
 			return m, nil
 		case "up", "k":
 			m.moveCursor(-1)
@@ -287,13 +306,15 @@ func (m Model) View() string {
 	// Top header
 	b.WriteString(styleHeader.Render("godori"))
 	b.WriteString("  " + styleMuted.Render(m.targetDir+" ("+m.pattern+")"))
+	b.WriteString("  " + styleLow.Render("["+i18n.LangLabel(m.lang)+"]"))
 	if m.filter != "" || m.filtering {
 		b.WriteString("  " + styleMed.Render("Filter: "+m.filter))
 	}
 	b.WriteString("\n")
 
 	// Tabs
-	for i, name := range tabNames {
+	for i, key := range tabKeys {
+		name := i18n.T(m.lang, key)
 		if i == m.activeTab {
 			b.WriteString(styleTabActive.Render(name))
 		} else {
@@ -304,7 +325,7 @@ func (m Model) View() string {
 	b.WriteString("\n")
 
 	if m.scanning {
-		b.WriteString("\n" + styleBox.Width(m.width-2).Render("Scanning Go project (compiler escape analysis + AST/types)..."))
+		b.WriteString("\n" + styleBox.Width(m.width-2).Render(i18n.T(m.lang, "tui.scanning")))
 		b.WriteString("\n" + m.helpBar())
 		return b.String()
 	}
@@ -316,7 +337,7 @@ func (m Model) View() string {
 	}
 
 	if m.report == nil {
-		b.WriteString("\nNo report available.\n" + m.helpBar())
+		b.WriteString("\n" + i18n.T(m.lang, "tui.no_report") + "\n" + m.helpBar())
 		return b.String()
 	}
 
@@ -340,12 +361,12 @@ func (m Model) View() string {
 
 func (m Model) helpBar() string {
 	if m.filtering {
-		return styleMuted.Render("Filter mode: type to filter | enter: apply | esc: clear & exit")
+		return styleMuted.Render(i18n.T(m.lang, "tui.help.filter"))
 	}
 	if m.activeTab == 4 {
-		return styleMuted.Render("1-5/tab: switch | r: run benchmarks | R: rescan | q: quit")
+		return styleMuted.Render(i18n.T(m.lang, "tui.help.bench"))
 	}
-	return styleMuted.Render("1-5/tab: switch | j/k/arrows: navigate | /: filter | R: rescan | q: quit")
+	return styleMuted.Render(i18n.T(m.lang, "tui.help.default"))
 }
 
 func (m Model) viewOverview(bodyHeight int) string {
@@ -353,24 +374,23 @@ func (m Model) viewOverview(bodyHeight int) string {
 	var out strings.Builder
 
 	kpi := fmt.Sprintf(
-		"Packages: %d   Heap Escapes: %d   Padding Savings: %d structs (%d B)   Goroutines: %d   Risks: %d (High:%d Med:%d Low:%d)   Scan: %dms",
-		s.AnalyzedPackages,
-		s.TotalEscapes,
-		s.TotalPaddingStructs,
-		s.TotalSavedBytes,
-		s.TotalGoroutineSpawns,
-		s.TotalFindings,
+		"%s: %d   %s: %d   %s: %d structs (%d B)   %s: %d   %s: %d (H:%d M:%d L:%d)   %s: %dms",
+		i18n.T(m.lang, "kpi.packages"), s.AnalyzedPackages,
+		i18n.T(m.lang, "kpi.escapes"), s.TotalEscapes,
+		i18n.T(m.lang, "kpi.padding"), s.TotalPaddingStructs, s.TotalSavedBytes,
+		i18n.T(m.lang, "kpi.goroutines"), s.TotalGoroutineSpawns,
+		i18n.T(m.lang, "kpi.risks"), s.TotalFindings,
 		s.FindingsBySeverity["high"],
 		s.FindingsBySeverity["medium"],
 		s.FindingsBySeverity["low"],
-		s.DurationMS,
+		i18n.T(m.lang, "kpi.scan"), s.DurationMS,
 	)
 	out.WriteString(styleBox.Width(m.width-2).Render(kpi) + "\n")
 
 	var left strings.Builder
-	left.WriteString(styleHeader.Render("Escape Categories") + "\n")
+	left.WriteString(styleHeader.Render(i18n.T(m.lang, "sec.escape_categories")) + "\n")
 	if len(s.EscapesByCategory) == 0 {
-		left.WriteString(styleMuted.Render("  None detected") + "\n")
+		left.WriteString(styleMuted.Render("  "+i18n.T(m.lang, "lbl.none_detected")) + "\n")
 	} else {
 		cats := slices.Sorted(maps.Keys(s.EscapesByCategory))
 		maxCount := 1
@@ -387,12 +407,13 @@ func (m Model) viewOverview(bodyHeight int) string {
 	}
 
 	var right strings.Builder
-	right.WriteString(styleHeader.Render("Top Priority Risks") + "\n")
+	right.WriteString(styleHeader.Render(i18n.T(m.lang, "sec.top_risks")) + "\n")
 	if len(m.report.Findings) == 0 {
-		right.WriteString(styleMuted.Render("  No static risks detected") + "\n")
+		right.WriteString(styleMuted.Render("  "+i18n.T(m.lang, "lbl.no_risks")) + "\n")
 	} else {
 		for _, f := range m.report.Findings[:min(8, len(m.report.Findings))] {
-			right.WriteString(fmt.Sprintf("  %s %s:%d %s\n", sevBadge(f.Severity), f.RelFile, f.Line, f.Title))
+			title, _, _ := i18n.LocalizeFinding(m.lang, f)
+			right.WriteString(fmt.Sprintf("  %s %s:%d %s\n", sevBadge(f.Severity), f.RelFile, f.Line, title))
 		}
 	}
 
@@ -409,7 +430,7 @@ func (m Model) viewOverview(bodyHeight int) string {
 func (m Model) viewEscapes(bodyHeight int) string {
 	items := m.filteredEscapes()
 	if len(items) == 0 {
-		return styleBox.Width(m.width-2).Height(bodyHeight).Render("No heap escapes match the current filter.")
+		return styleBox.Width(m.width-2).Height(bodyHeight).Render(i18n.T(m.lang, "lbl.no_escapes_filter"))
 	}
 	cur := min(m.cursors[1], len(items)-1)
 	sel := items[cur]
@@ -434,7 +455,7 @@ func (m Model) viewEscapes(bodyHeight int) string {
 func (m Model) viewPadding(bodyHeight int) string {
 	items := m.filteredPadding()
 	if len(items) == 0 {
-		return styleBox.Width(m.width-2).Height(bodyHeight).Render("No struct memory layouts found.")
+		return styleBox.Width(m.width-2).Height(bodyHeight).Render(i18n.T(m.lang, "lbl.no_structs"))
 	}
 	cur := min(m.cursors[2], len(items)-1)
 	sel := items[cur]
@@ -448,37 +469,42 @@ func (m Model) viewPadding(bodyHeight int) string {
 		}
 	}
 
+	fieldIDByLabel := make(map[string]int, len(sel.CurrentFields))
+	for i, f := range sel.CurrentFields {
+		fieldIDByLabel[f.Name] = i
+	}
+
 	var detail strings.Builder
 	detail.WriteString(styleHeader.Render(fmt.Sprintf("%s (%s:%d)", sel.StructName, sel.RelFile, sel.Line)) + "\n")
 	if sel.SavedBytes > 0 {
-		detail.WriteString(styleHigh.Render(fmt.Sprintf("Size: %d B -> %d B (save %d B, %.1f%%)", sel.CurrentSize, sel.OptimalSize, sel.SavedBytes, sel.SavedPercent)) + "\n\n")
+		detail.WriteString(styleHigh.Render(fmt.Sprintf("Size: %d B -> %d B (-%d B, %.1f%%)", sel.CurrentSize, sel.OptimalSize, sel.SavedBytes, sel.SavedPercent)) + "\n\n")
 	} else {
-		detail.WriteString(styleOK.Render(fmt.Sprintf("Size: %d B (already optimal alignment)", sel.CurrentSize)) + "\n\n")
+		detail.WriteString(styleOK.Render(fmt.Sprintf("Size: %d B (%s)", sel.CurrentSize, i18n.T(m.lang, "lbl.optimal_ok"))) + "\n\n")
 	}
 
 	if len(sel.CurrentBlocks) > 0 {
-		detail.WriteString(styleHeader.Render("Current Memory Blocks (8B words):") + "\n")
-		detail.WriteString(renderColoredMemoryGrid(sel.CurrentBlocks, sel.CurrentSize, 8) + "\n")
+		detail.WriteString(styleHeader.Render(i18n.T(m.lang, "lbl.current_blocks")) + "\n")
+		detail.WriteString(renderColoredMemoryGrid(sel.CurrentBlocks, sel.CurrentSize, 8, fieldIDByLabel) + "\n")
 	}
 	if sel.SavedBytes > 0 && len(sel.OptimalBlocks) > 0 {
-		detail.WriteString(styleHeader.Render("Optimal Memory Blocks (8B words):") + "\n")
-		detail.WriteString(renderColoredMemoryGrid(sel.OptimalBlocks, sel.OptimalSize, 8) + "\n")
+		detail.WriteString(styleHeader.Render(i18n.T(m.lang, "lbl.optimal_blocks")) + "\n")
+		detail.WriteString(renderColoredMemoryGrid(sel.OptimalBlocks, sel.OptimalSize, 8, fieldIDByLabel) + "\n")
 	}
 
-	detail.WriteString("Field Legend:\n")
+	detail.WriteString(i18n.T(m.lang, "lbl.field_legend") + "\n")
 	for i, f := range sel.CurrentFields {
 		badge := fieldPalette[i%len(fieldPalette)].Render(fmt.Sprintf("F%d", i))
 		detail.WriteString(fmt.Sprintf("  %s %-16s %-14s size=%2d align=%2d off=%2d\n", badge, f.Name, f.Type, f.Size, f.Align, f.Offset))
 	}
 	if sel.SavedBytes > 0 && len(sel.SuggestedOrder) > 0 {
-		detail.WriteString("\nSuggested Order: " + strings.Join(sel.SuggestedOrder, ", ") + "\n")
+		detail.WriteString("\n" + i18n.T(m.lang, "lbl.suggested_order") + " " + strings.Join(sel.SuggestedOrder, ", ") + "\n")
 	}
 	detail.WriteString("\n" + renderSnippet(sel.Snippet))
 
 	return renderSplitPane(m.width, bodyHeight, listLines, cur, detail.String())
 }
 
-func renderColoredMemoryGrid(blocks []model.MemoryBlock, totalSize int64, wordSize int64) string {
+func renderColoredMemoryGrid(blocks []model.MemoryBlock, totalSize int64, wordSize int64, fieldIDByLabel map[string]int) string {
 	if len(blocks) == 0 || totalSize <= 0 {
 		return ""
 	}
@@ -494,18 +520,22 @@ func renderColoredMemoryGrid(blocks []model.MemoryBlock, totalSize int64, wordSi
 	for i := range cells {
 		cells[i] = byteCell{tag: "..", isPad: true}
 	}
-	fieldIdx := 0
+	fallbackIdx := 0
 	for _, b := range blocks {
 		if b.Kind == "field" {
-			tag := fmt.Sprintf("F%d", fieldIdx)
+			fid := fallbackIdx
+			if mapped, ok := fieldIDByLabel[b.Label]; ok {
+				fid = mapped
+			}
+			tag := fmt.Sprintf("F%d", fid)
 			if len(tag) > 2 {
 				tag = "F+"
 			}
 			end := min(totalSize, b.Offset+b.Size)
 			for off := max(int64(0), b.Offset); off < end; off++ {
-				cells[off] = byteCell{tag: tag, isPad: false, fieldID: fieldIdx}
+				cells[off] = byteCell{tag: tag, isPad: false, fieldID: fid}
 			}
-			fieldIdx++
+			fallbackIdx++
 		}
 	}
 
@@ -548,7 +578,7 @@ func renderColoredMemoryGrid(blocks []model.MemoryBlock, totalSize int64, wordSi
 func (m Model) viewGoroutines(bodyHeight int) string {
 	rows := m.filteredGoroutineRows()
 	if len(rows) == 0 {
-		return styleBox.Width(m.width-2).Height(bodyHeight).Render("No goroutine spawns or risks match the current filter.")
+		return styleBox.Width(m.width-2).Height(bodyHeight).Render(i18n.T(m.lang, "lbl.no_goroutines_filter"))
 	}
 	cur := min(m.cursors[3], len(rows)-1)
 	sel := rows[cur]
@@ -565,11 +595,12 @@ func (m Model) viewGoroutines(bodyHeight int) string {
 	var detail strings.Builder
 	if sel.isFinding {
 		f := sel.finding
+		title, msg, sug := i18n.LocalizeFinding(m.lang, f)
 		detail.WriteString(sevBadge(f.Severity) + " " + styleHeader.Render(f.RuleID) + "\n")
-		detail.WriteString(fmt.Sprintf("Location: %s:%d\n", f.RelFile, f.Line))
-		detail.WriteString("Title: " + f.Title + "\n\n")
-		detail.WriteString("Why: " + f.Message + "\n")
-		detail.WriteString("Fix: " + f.Suggestion + "\n\n")
+		detail.WriteString(fmt.Sprintf("%s: %s:%d\n", i18n.T(m.lang, "lbl.location"), f.RelFile, f.Line))
+		detail.WriteString(i18n.T(m.lang, "lbl.title") + ": " + title + "\n\n")
+		detail.WriteString(i18n.T(m.lang, "lbl.why") + ": " + msg + "\n")
+		detail.WriteString(i18n.T(m.lang, "lbl.fix") + ": " + sug + "\n\n")
 		detail.WriteString(renderSnippet(f.Snippet))
 	} else {
 		g := sel.spawn
@@ -586,20 +617,20 @@ func (m Model) viewGoroutines(bodyHeight int) string {
 func (m Model) viewBench(bodyHeight int) string {
 	var out strings.Builder
 	if m.benching {
-		out.WriteString("Running `go test -bench=. -benchmem -memprofile`...\n")
+		out.WriteString(i18n.T(m.lang, "lbl.bench_running") + "\n")
 		return styleBox.Width(m.width-2).Height(bodyHeight).Render(out.String())
 	}
 	if m.benchErr != nil {
 		out.WriteString(styleBannerErr.Render("Benchmark error: "+m.benchErr.Error()) + "\n")
 	}
 	if m.benchReport == nil {
-		out.WriteString("Press `r` to run benchmarks + `-memprofile` analysis on this project.\n")
+		out.WriteString(i18n.T(m.lang, "lbl.bench_prompt") + "\n")
 		return styleBox.Width(m.width-2).Height(bodyHeight).Render(out.String())
 	}
 
-	out.WriteString(styleHeader.Render("Benchmarks") + fmt.Sprintf(" (%dms)\n", m.benchReport.DurationMS))
+	out.WriteString(styleHeader.Render(i18n.T(m.lang, "sec.benchmarks")) + fmt.Sprintf(" (%dms)\n", m.benchReport.DurationMS))
 	if len(m.benchReport.Benchmarks) == 0 {
-		out.WriteString("  No benchmarks found.\n")
+		out.WriteString("  " + i18n.T(m.lang, "lbl.no_benchmarks") + "\n")
 	} else {
 		for _, b := range m.benchReport.Benchmarks {
 			out.WriteString(fmt.Sprintf("  %-34s %9d iters  %9.1f ns/op  %7d B/op  %5d allocs/op\n",
@@ -608,11 +639,11 @@ func (m Model) viewBench(bodyHeight int) string {
 	}
 
 	if len(m.benchReport.SizeClasses) > 0 {
-		out.WriteString("\n" + styleHeader.Render("Heap Object Block Size Classes") + "\n")
+		out.WriteString("\n" + styleHeader.Render(i18n.T(m.lang, "sec.size_classes")) + "\n")
 		out.WriteString(format.RenderSizeClassBars(m.benchReport.SizeClasses, 24))
 	}
 
-	out.WriteString("\n" + styleHeader.Render("Top alloc_space Functions (pprof)") + "\n")
+	out.WriteString("\n" + styleHeader.Render(i18n.T(m.lang, "sec.top_alloc_space")) + "\n")
 	for _, fn := range m.benchReport.TopAllocSpace[:min(10, len(m.benchReport.TopAllocSpace))] {
 		out.WriteString(fmt.Sprintf("  %-46s flat=%s  cum=%s\n",
 			fn.Function, format.HumanBytes(fn.FlatBytes), format.HumanBytes(fn.CumBytes)))
