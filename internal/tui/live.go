@@ -50,18 +50,8 @@ type LiveModel struct {
 	showHelp bool
 }
 
-// NewLiveModel constructs a LiveModel for the given pprof URL and polling interval.
-func NewLiveModel(ctx context.Context, baseURL string, interval time.Duration) LiveModel {
-	return NewLiveModelWithOptions(ctx, baseURL, interval, analyzer.PprofOptions{})
-}
-
-// NewLiveModelWithOptions constructs a LiveModel with custom pprof and OOM options.
-func NewLiveModelWithOptions(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions) LiveModel {
-	return NewLiveModelWithOptionsAndLang(ctx, baseURL, interval, opts, i18n.LangEN)
-}
-
-// NewLiveModelWithOptionsAndLang constructs a LiveModel with custom pprof, OOM, and language options.
-func NewLiveModelWithOptionsAndLang(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) LiveModel {
+// NewLiveModel constructs a LiveModel with pprof, OOM, and language options.
+func NewLiveModel(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) LiveModel {
 	if interval <= 0 {
 		interval = 2 * time.Second
 	}
@@ -79,18 +69,8 @@ func NewLiveModelWithOptionsAndLang(ctx context.Context, baseURL string, interva
 }
 
 // RunLivePprofTUI launches the interactive live pprof monitor TUI.
-func RunLivePprofTUI(ctx context.Context, baseURL string, interval time.Duration) error {
-	return RunLivePprofTUIWithOptions(ctx, baseURL, interval, analyzer.PprofOptions{})
-}
-
-// RunLivePprofTUIWithOptions launches the live pprof monitor TUI with OOM options.
-func RunLivePprofTUIWithOptions(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions) error {
-	return RunLivePprofTUIWithOptionsAndLang(ctx, baseURL, interval, opts, i18n.LangEN)
-}
-
-// RunLivePprofTUIWithOptionsAndLang launches the live pprof monitor TUI with OOM and language options.
-func RunLivePprofTUIWithOptionsAndLang(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) error {
-	m := NewLiveModelWithOptionsAndLang(ctx, baseURL, interval, opts, lang)
+func RunLivePprofTUI(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) error {
+	m := NewLiveModel(ctx, baseURL, interval, opts, lang)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx))
 	_, err := p.Run()
 	return err

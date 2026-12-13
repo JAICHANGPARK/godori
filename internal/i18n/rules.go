@@ -94,6 +94,36 @@ var ruleTranslations = map[Lang]map[string]ruleText{
 			message:    "GOMEMLIMIT(또는 debug.SetMemoryLimit / automemlimit) 없이 기본 GOGC=100만 사용하면 힙이 컨테이너 메모리 한도를 넘어 OOMKill(exit 137)이 발생할 수 있습니다.",
 			suggestion: "컨테이너 메모리 한도의 약 85~90%로 `GOMEMLIMIT` 환경변수를 설정하거나 `runtime/debug.SetMemoryLimit`을 적용하세요.",
 		},
+		"OOM_DECOMPRESSION_BOMB": {
+			title:      "io.Copy에 제한 없는 압축 해제 스트림 전달",
+			message:    "gzip/zlib/flate/bzip2/tar/zip 리더를 io.LimitReader 없이 io.Copy에 전달하면 작은 압축 페이로드(압축 폭탄, CWE-409)로 메모리·디스크가 고갈될 수 있습니다.",
+			suggestion: "io.Copy 호출 전에 `io.LimitReader(zr, maxBytes)`로 감싸거나 `io.CopyN`을 사용하세요.",
+		},
+		"RESOURCE_UNCLOSED_SQL_ROWS": {
+			title:      "database/sql Rows 미닫힘 위험",
+			message:    "*sql.Rows는 Close() 또는 전체 순회가 끝날 때까지 DB 커넥션과 커서 버퍼를 점유하므로 조기 반환/에러 시 커넥션·메모리 누수가 발생합니다 (CWE-400).",
+			suggestion: "쿼리 에러 확인 직후 `defer rows.Close()`를 호출하세요.",
+		},
+		"OOM_HTTP_NO_TIMEOUT": {
+			title:      "타임아웃 없이 net/http 기본 클라이언트·서버 사용",
+			message:    "타임아웃이 0인 http.Get/DefaultClient/ListenAndServe 및 Client/Server는 응답 지연 피어나 Slowloris 공격 시 고루틴과 버퍼를 영구 점유합니다 (CWE-400).",
+			suggestion: "명시적 `&http.Client{Timeout: 10 * time.Second}` 및 `ReadHeaderTimeout`/`ReadTimeout`/`WriteTimeout`/`IdleTimeout`이 설정된 `&http.Server{}`를 사용하세요.",
+		},
+		"MEMORY_SYNC_POOL_OVERSIZED_PUT": {
+			title:      "용량 상한 검사 없이 sync.Pool.Put에 버퍼 반환",
+			message:    "Cap()/cap() 확인 없이 *bytes.Buffer, *strings.Builder, []byte를 sync.Pool.Put에 반환하면 대형 백킹 배열이 GC 후에도 풀에 고정됩니다 (Go #23199).",
+			suggestion: "`buf.Reset()` 후 `if buf.Cap() <= maxPooledCap` 조건으로 상한을 검사하고 초과 버퍼는 폐기하세요.",
+		},
+		"OOM_REGEXP_COMPILE_DYNAMIC": {
+			title:      "동적 또는 루프 내 정규식 컴파일",
+			message:    "비상수 입력으로 regexp.Compile을 호출하면 거대한 NFA 상태 테이블 할당(CVE-2022-24921, CWE-400)을 유발할 수 있고, 루프 내부 컴파일은 매 반복마다 힙을 할당합니다.",
+			suggestion: "정적 패턴은 패키지 레벨(`var re = regexp.MustCompile(...)`)로 사전 컴파일하고 동적 패턴은 입력 길이 제한 및 LRU 캐시를 적용하세요.",
+		},
+		"OOM_RACE_FLAG_IN_DOCKERFILE": {
+			title:      "프로덕션 Dockerfile에서 -race 플래그로 빌드",
+			message:    "컨테이너 이미지를 `go build -race`로 빌드하면 C 힙에 ThreadSanitizer 섀도 메모리가 할당되어 RSS가 5~10배 증가하고 `exit 137` OOM이 발생합니다.",
+			suggestion: "프로덕션 Dockerfile 빌드 명령에서 `-race`를 제거하고 CI/테스트 단계에서만 사용하세요.",
+		},
 	},
 	LangZH: {
 		"GOROUTINE_UNBOUNDED_LOOP": {
@@ -166,6 +196,36 @@ var ruleTranslations = map[Lang]map[string]ruleText{
 			message:    "未配置 GOMEMLIMIT (或 debug.SetMemoryLimit / automemlimit) 时，默认的 GOGC=100 可能使堆内存突破容器限制并触发 OOMKill (exit 137)。",
 			suggestion: "将 `GOMEMLIMIT` 设为容器内存上限的 85%~90%，或在代码中调用 `runtime/debug.SetMemoryLimit`。",
 		},
+		"OOM_DECOMPRESSION_BOMB": {
+			title:      "向 io.Copy 传入无限制的解压流",
+			message:    "未用 io.LimitReader 包装 gzip/zlib/flate/bzip2/tar/zip 解压读取器即传入 io.Copy，极小的压缩炸弹 (CWE-409) 即可耗尽内存或磁盘。",
+			suggestion: "在 io.Copy 前使用 `io.LimitReader(zr, maxBytes)` 包装，或改用 `io.CopyN`。",
+		},
+		"RESOURCE_UNCLOSED_SQL_ROWS": {
+			title:      "database/sql Rows 可能未关闭",
+			message:    "*sql.Rows 在调用 Close() 或遍历完成前会一直占用数据库连接与游标缓冲区，提前返回会导致连接与内存泄漏 (CWE-400)。",
+			suggestion: "检查查询错误后立即调用 `defer rows.Close()`。",
+		},
+		"OOM_HTTP_NO_TIMEOUT": {
+			title:      "使用无超时设置的 net/http 默认客户端或服务端",
+			message:    "超时为 0 的 http.Get/DefaultClient/ListenAndServe 或 Client/Server 会在慢连接或 Slowloris 攻击下永久挂起 Goroutine 并占用缓冲区 (CWE-400)。",
+			suggestion: "显式配置 `&http.Client{Timeout: 10 * time.Second}`，并为 `&http.Server{}` 设置 ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout。",
+		},
+		"MEMORY_SYNC_POOL_OVERSIZED_PUT": {
+			title:      "向 sync.Pool.Put 归还缓冲区时未检查容量上限",
+			message:    "未检查 Cap()/cap() 即把 *bytes.Buffer、*strings.Builder 或 []byte 放回 sync.Pool，会让超大底层数组跨 GC 周期长期驻留 (Go #23199)。",
+			suggestion: "在 `buf.Reset()` 后增加 `if buf.Cap() <= maxPooledCap` 检查，丢弃超大缓冲区。",
+		},
+		"OOM_REGEXP_COMPILE_DYNAMIC": {
+			title:      "动态或循环内编译正则表达式",
+			message:    "基于动态输入调用 regexp.Compile 可能引发巨大的 NFA 状态表内存分配与 DoS (CVE-2022-24921, CWE-400)；在循环内编译会每次分配新对象。",
+			suggestion: "静态模式请在包级别预编译 (`regexp.MustCompile`)，动态模式需校验长度上限并使用有界 LRU 缓存。",
+		},
+		"OOM_RACE_FLAG_IN_DOCKERFILE": {
+			title:      "生产 Dockerfile 使用 -race 编译 Go 二进制",
+			message:    "在生产镜像中使用 `go build -race` 会启用 ThreadSanitizer 影子内存，在 C 堆中使 RSS 膨胀 5~10 倍并触发容器 OOM (exit 137)。",
+			suggestion: "从生产 Dockerfile 构建命令中移除 `-race`，仅在 CI 与测试阶段启用。",
+		},
 	},
 	LangJA: {
 		"GOROUTINE_UNBOUNDED_LOOP": {
@@ -237,6 +297,36 @@ var ruleTranslations = map[Lang]map[string]ruleText{
 			title:      "コンテナ環境での GOMEMLIMIT 未設定",
 			message:    "GOMEMLIMIT (または debug.SetMemoryLimit / automemlimit) が未設定のまま GOGC=100 で動作すると、ヒープがコンテナ上限を超えて OOMKill (exit 137) が発生する恐れがあります。",
 			suggestion: "コンテナメモリ上限の 85〜90% に `GOMEMLIMIT` を設定するか、`runtime/debug.SetMemoryLimit` を導入してください。",
+		},
+		"OOM_DECOMPRESSION_BOMB": {
+			title:      "io.Copy への無制限な展開ストリーム渡し",
+			message:    "gzip/zlib/flate/bzip2/tar/zip リーダーを io.LimitReader なしで io.Copy に渡すと、小さな圧縮爆弾 (CWE-409) でメモリやディスクが枯渇します。",
+			suggestion: "io.Copy の前に `io.LimitReader(zr, maxBytes)` でラップするか、`io.CopyN` を使用してください。",
+		},
+		"RESOURCE_UNCLOSED_SQL_ROWS": {
+			title:      "database/sql Rows のクローズ漏れ",
+			message:    "*sql.Rows は Close() または全行読み取り完了まで DB コネクションとカーソルバッファを保持し続け、早期リターン時にリークします (CWE-400)。",
+			suggestion: "クエリエラーの確認直後に `defer rows.Close()` を呼び出してください。",
+		},
+		"OOM_HTTP_NO_TIMEOUT": {
+			title:      "タイムアウトなしの net/http デフォルトヘルパー使用",
+			message:    "タイムアウトが 0 の http.Get/DefaultClient/ListenAndServe や Client/Server は、遅延ピアや Slowloris 攻撃で Goroutine とバッファを永久に拘束します (CWE-400)。",
+			suggestion: "`&http.Client{Timeout: 10 * time.Second}` や ReadHeaderTimeout/ReadTimeout/WriteTimeout/IdleTimeout を設定した `&http.Server{}` を使用してください。",
+		},
+		"MEMORY_SYNC_POOL_OVERSIZED_PUT": {
+			title:      "容量上限チェックなしの sync.Pool.Put",
+			message:    "Cap()/cap() を確認せずに *bytes.Buffer、*strings.Builder、[]byte を sync.Pool.Put へ返却すると、巨大配列が GC を跨いでプールに滞留します (Go #23199)。",
+			suggestion: "`buf.Reset()` 後に `if buf.Cap() <= maxPooledCap` で上限チェックし、超過バッファは破棄してください。",
+		},
+		"OOM_REGEXP_COMPILE_DYNAMIC": {
+			title:      "動的またはループ内での正規表現コンパイル",
+			message:    "非定数入力による regexp.Compile は巨大な NFA 状態テーブル割り当てと DoS (CVE-2022-24921, CWE-400) を招き、ループ内では毎回割り当てが発生します。",
+			suggestion: "静的パターンはパッケージレベルで事前コンパイル (`regexp.MustCompile`) し、動的パターンは長さ制限と LRU キャッシュを適用してください。",
+		},
+		"OOM_RACE_FLAG_IN_DOCKERFILE": {
+			title:      "本番 Dockerfile での -race フラグ付きビルド",
+			message:    "本番コンテナを `go build -race` でビルドすると ThreadSanitizer のシャドウメモリが C ヒープで RSS を 5〜10 倍に膨張させ、`exit 137` OOM を引き起こします。",
+			suggestion: "本番 Dockerfile から `-race` を外し、CI/テスト段階でのみ使用してください。",
 		},
 	},
 }

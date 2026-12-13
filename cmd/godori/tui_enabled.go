@@ -12,9 +12,9 @@ import (
 )
 
 func runProjectTUI(ctx context.Context, targetDir, pattern string, lang i18n.Lang) error {
-	return tui.RunProjectTUIWithLang(ctx, targetDir, pattern, lang)
+	return tui.RunProjectTUI(ctx, targetDir, pattern, lang)
 }
 
 func runLivePprofTUIWithOptions(ctx context.Context, baseURL string, interval time.Duration, opts analyzer.PprofOptions, lang i18n.Lang) error {
-	return tui.RunLivePprofTUIWithOptionsAndLang(ctx, baseURL, interval, opts, lang)
+	return tui.RunLivePprofTUI(ctx, baseURL, interval, opts, lang)
 }

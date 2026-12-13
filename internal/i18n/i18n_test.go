@@ -1,8 +1,10 @@
 package i18n
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/JAICHANGPARK/godori/internal/guidelines"
 	"github.com/JAICHANGPARK/godori/internal/model"
 )
 
@@ -55,21 +57,15 @@ func TestAllUIKeysAndRulesTranslated(t *testing.T) {
 		}
 	}
 
-	allRules := []string{
-		"GOROUTINE_UNBOUNDED_LOOP",
-		"GOROUTINE_NO_CANCEL",
-		"GOROUTINE_MISSING_CANCEL",
-		"GOROUTINE_WG_ADD_IN_GO",
-		"MEMORY_TIME_AFTER_IN_LOOP",
-		"MEMORY_DEFER_IN_LOOP",
-		"RESOURCE_UNCLOSED_TICKER",
-		"MEMORY_LOOP_STRING_CONCAT",
-		"MEMORY_LOOP_SLICE_APPEND_NO_CAP",
-		"MEMORY_UNBOUNDED_READALL",
-		"RESOURCE_UNCLOSED_HTTP_BODY",
-		"MEMORY_SUBSLICE_RETENTION",
-		"MEMORY_UNBOUNDED_MAP_GROWTH",
-		"OOM_MISSING_MEMLIMIT",
+	var allRules []string
+	for _, g := range guidelines.List("1.27", "") {
+		if strings.HasPrefix(g.ID, "RUNTIME_") {
+			continue
+		}
+		allRules = append(allRules, g.ID)
+	}
+	if len(allRules) != 20 {
+		t.Fatalf("expected 20 static rules from guidelines, got %d", len(allRules))
 	}
 
 	for _, lang := range []Lang{LangKO, LangZH, LangJA} {

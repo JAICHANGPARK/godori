@@ -9,11 +9,12 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
+	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 )
 
 func TestProjectModelNavigationAndView(t *testing.T) {
-	m := NewProjectModel(context.Background(), "/demo", "./...")
+	m := NewProjectModel(context.Background(), "/demo", "./...", i18n.LangEN)
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	m = updated.(Model)
 
@@ -109,7 +110,7 @@ func TestProjectModelNavigationAndView(t *testing.T) {
 }
 
 func TestLiveModelView(t *testing.T) {
-	lm := NewLiveModel(context.Background(), "http://localhost:6060", 2*time.Second)
+	lm := NewLiveModel(context.Background(), "http://localhost:6060", 2*time.Second, analyzer.PprofOptions{}, i18n.LangEN)
 	updated, _ := lm.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	lm = updated.(LiveModel)
 
@@ -157,7 +158,7 @@ func TestLiveModelView(t *testing.T) {
 }
 
 func TestProjectTUIUXEnhancements(t *testing.T) {
-	m := NewProjectModel(context.Background(), "/demo", "./...")
+	m := NewProjectModel(context.Background(), "/demo", "./...", i18n.LangEN)
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 100, Height: 24})
 	m = updated.(Model)
 
@@ -228,9 +229,9 @@ func TestProjectTUIUXEnhancements(t *testing.T) {
 }
 
 func TestLiveModelSparklineAndOOMETA(t *testing.T) {
-	lm := NewLiveModelWithOptions(context.Background(), "http://localhost:6060", 2*time.Second, analyzer.PprofOptions{
+	lm := NewLiveModel(context.Background(), "http://localhost:6060", 2*time.Second, analyzer.PprofOptions{
 		MemLimitBytes: 10 << 20, // 10 MiB
-	})
+	}, i18n.LangEN)
 	updated, _ := lm.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	lm = updated.(LiveModel)
 

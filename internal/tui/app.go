@@ -115,13 +115,8 @@ type Model struct {
 	showGuide bool
 }
 
-// NewProjectModel constructs a Model for the given target directory and Go package pattern.
-func NewProjectModel(ctx context.Context, targetDir, pattern string) Model {
-	return NewProjectModelWithLang(ctx, targetDir, pattern, i18n.LangEN)
-}
-
-// NewProjectModelWithLang constructs a Model with an explicit initial language.
-func NewProjectModelWithLang(ctx context.Context, targetDir, pattern string, lang i18n.Lang) Model {
+// NewProjectModel constructs a Model for the given target directory, pattern, and language.
+func NewProjectModel(ctx context.Context, targetDir, pattern string, lang i18n.Lang) Model {
 	lang = cmp.Or(lang, i18n.LangEN)
 	return Model{
 		ctx:       ctx,
@@ -135,13 +130,8 @@ func NewProjectModelWithLang(ctx context.Context, targetDir, pattern string, lan
 }
 
 // RunProjectTUI launches the interactive project analyzer TUI.
-func RunProjectTUI(ctx context.Context, targetDir, pattern string) error {
-	return RunProjectTUIWithLang(ctx, targetDir, pattern, i18n.LangEN)
-}
-
-// RunProjectTUIWithLang launches the interactive project analyzer TUI with a chosen language.
-func RunProjectTUIWithLang(ctx context.Context, targetDir, pattern string, lang i18n.Lang) error {
-	m := NewProjectModelWithLang(ctx, targetDir, pattern, lang)
+func RunProjectTUI(ctx context.Context, targetDir, pattern string, lang i18n.Lang) error {
+	m := NewProjectModel(ctx, targetDir, pattern, lang)
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion(), tea.WithContext(ctx))
 	_, err := p.Run()
 	return err
