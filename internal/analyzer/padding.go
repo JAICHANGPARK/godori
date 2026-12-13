@@ -274,9 +274,7 @@ func computeOptimalStructLayout(fields []fieldMetric) (int64, []model.FieldLayou
 	var maxAlign int64 = 1
 	for i, f := range ordered {
 		al := max(int64(1), f.align)
-		if al > maxAlign {
-			maxAlign = al
-		}
+		maxAlign = max(maxAlign, al)
 		offset = alignUp(offset, al)
 		layouts[i] = model.FieldLayout{
 			Name:   f.name,

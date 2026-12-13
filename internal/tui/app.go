@@ -2,9 +2,9 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"strings"
 
@@ -76,19 +76,20 @@ type Model struct {
 	height int
 
 	activeTab int
-	scanning  bool
-	benching  bool
 	scanErr   error
 	benchErr  error
 
 	report      *model.ScanReport
 	benchReport *model.BenchReport
 
-	filtering bool
-	filter    string
+	filter string
 
 	lang    i18n.Lang
 	cursors [5]int
+
+	scanning  bool
+	benching  bool
+	filtering bool
 }
 
 // NewProjectModel constructs a Model for the given target directory and Go package pattern.
@@ -98,9 +99,7 @@ func NewProjectModel(ctx context.Context, targetDir, pattern string) Model {
 
 // NewProjectModelWithLang constructs a Model with an explicit initial language.
 func NewProjectModelWithLang(ctx context.Context, targetDir, pattern string, lang i18n.Lang) Model {
-	if lang == "" {
-		lang = i18n.LangEN
-	}
+	lang = cmp.Or(lang, i18n.LangEN)
 	return Model{
 		ctx:       ctx,
 		targetDir: targetDir,
@@ -392,12 +391,10 @@ func (m Model) viewOverview(bodyHeight int) string {
 	if len(s.EscapesByCategory) == 0 {
 		left.WriteString(styleMuted.Render("  "+i18n.T(m.lang, "lbl.none_detected")) + "\n")
 	} else {
-		cats := slices.Sorted(maps.Keys(s.EscapesByCategory))
+		cats := sortedKeys(s.EscapesByCategory)
 		maxCount := 1
 		for _, c := range cats {
-			if s.EscapesByCategory[c] > maxCount {
-				maxCount = s.EscapesByCategory[c]
-			}
+			maxCount = max(maxCount, s.EscapesByCategory[c])
 		}
 		for _, c := range cats {
 			cnt := s.EscapesByCategory[c]
@@ -777,4 +774,13 @@ func truncateLine(s string, maxLen int) string {
 		return s
 	}
 	return string(r[:maxLen-3]) + "..."
+}
+
+func sortedKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }

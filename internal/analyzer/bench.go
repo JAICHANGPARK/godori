@@ -29,10 +29,7 @@ type BenchOptions struct {
 // returning parsed benchmark metrics and top allocating functions.
 func RunBench(ctx context.Context, opts BenchOptions) (*model.BenchReport, error) {
 	start := time.Now()
-	targetDir := opts.TargetDir
-	if targetDir == "" {
-		targetDir = "."
-	}
+	targetDir := cmp.Or(opts.TargetDir, ".")
 	absDir, err := filepath.Abs(targetDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve target dir: %w", err)
@@ -121,7 +118,7 @@ func listTestPackages(ctx context.Context, absDir, pattern string) ([]string, er
 		return nil, err
 	}
 	var pkgs []string
-	for line := range strings.SplitSeq(strings.TrimSpace(out.String()), "\n") {
+	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n") {
 		line = strings.TrimSpace(line)
 		if line != "" {
 			pkgs = append(pkgs, line)
@@ -132,7 +129,7 @@ func listTestPackages(ctx context.Context, absDir, pattern string) ([]string, er
 
 func parseBenchOutput(raw string) []model.BenchItem {
 	var items []model.BenchItem
-	for line := range strings.SplitSeq(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		if !strings.HasPrefix(line, "Benchmark") {
 			continue
 		}

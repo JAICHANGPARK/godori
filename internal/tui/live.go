@@ -1,10 +1,9 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -60,9 +59,7 @@ func NewLiveModelWithOptionsAndLang(ctx context.Context, baseURL string, interva
 	if interval <= 0 {
 		interval = 2 * time.Second
 	}
-	if lang == "" {
-		lang = i18n.LangEN
-	}
+	lang = cmp.Or(lang, i18n.LangEN)
 	return LiveModel{
 		ctx:      ctx,
 		baseURL:  baseURL,
@@ -272,7 +269,7 @@ func (m LiveModel) View() string {
 	// State breakdown line
 	if len(m.current.StateCounts) > 0 {
 		var parts []string
-		for _, k := range slices.Sorted(maps.Keys(m.current.StateCounts)) {
+		for _, k := range sortedKeys(m.current.StateCounts) {
 			parts = append(parts, fmt.Sprintf("%s=%d", k, m.current.StateCounts[k]))
 		}
 		b.WriteString(styleMuted.Render("States: "+strings.Join(parts, " | ")) + "\n")

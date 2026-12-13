@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"net/http"
@@ -33,7 +34,7 @@ func TestCmdScanWithOutFile(t *testing.T) {
 	outPath := filepath.Join(t.TempDir(), "sub", "report.json")
 	leakyDir := filepath.Join("..", "..", "examples", "leaky-app")
 
-	if err := cmdScan(t.Context(), []string{leakyDir, "--format", "json", "--out", outPath}); err != nil {
+	if err := cmdScan(context.Background(), []string{leakyDir, "--format", "json", "--out", outPath}); err != nil {
 		t.Fatalf("cmdScan failed: %v", err)
 	}
 
@@ -51,13 +52,13 @@ func TestCmdScanFailOnGate(t *testing.T) {
 	cleanDir := filepath.Join("..", "..", "examples", "clean-service")
 	outPath := filepath.Join(t.TempDir(), "report.json")
 
-	err := cmdScan(t.Context(), []string{leakyDir, "--format", "json", "--out", outPath, "--fail-on", "high"})
-	ee, ok := errors.AsType[*exitError](err)
-	if !ok || ee.code != 3 {
+	err := cmdScan(context.Background(), []string{leakyDir, "--format", "json", "--out", outPath, "--fail-on", "high"})
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != 3 {
 		t.Fatalf("expected exitError code 3 on leaky-app, got %v", err)
 	}
 
-	if err := cmdScan(t.Context(), []string{cleanDir, "--format", "json", "--out", outPath, "--fail-on", "high"}); err != nil {
+	if err := cmdScan(context.Background(), []string{cleanDir, "--format", "json", "--out", outPath, "--fail-on", "high"}); err != nil {
 		t.Fatalf("expected nil on clean-service with --fail-on high, got %v", err)
 	}
 }
@@ -71,9 +72,42 @@ func TestCmdPprofGate(t *testing.T) {
 	defer srv.Close()
 
 	outPath := filepath.Join(t.TempDir(), "pprof.json")
-	err := cmdPprof(t.Context(), []string{srv.URL, "--format", "json", "--out", outPath, "--mem-limit", "512MiB", "--max-goroutines", "1"})
-	ee, ok := errors.AsType[*exitError](err)
-	if !ok || ee.code != 3 {
+	err := cmdPprof(context.Background(), []string{srv.URL, "--format", "json", "--out", outPath, "--mem-limit", "512MiB", "--max-goroutines", "1"})
+	var ee *exitError
+	if !errors.As(err, &ee) || ee.code != 3 {
 		t.Fatalf("expected exitError code 3 when goroutines > 1, got %v", err)
+	}
+}
+
+func TestCmdListAndExplain(t *testing.T) {
+	tmpDir := t.TempDir()
+	listOut := filepath.Join(tmpDir, "list.json")
+	if err := cmdList(context.Background(), []string{"--go-version", "1.18", "--format", "json", "--out", listOut}); err != nil {
+		t.Fatalf("cmdList failed: %v", err)
+	}
+	listBytes, err := os.ReadFile(listOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listText := string(listBytes)
+	if !strings.Contains(listText, `"goVersion": "1.18"`) || strings.Contains(listText, "OOM_MISSING_MEMLIMIT") {
+		t.Fatalf("unexpected cmdList 1.18 output:\n%s", listText)
+	}
+
+	explainOut := filepath.Join(tmpDir, "explain.txt")
+	if err := cmdExplain(context.Background(), []string{"--out", explainOut, "MEMORY_UNBOUNDED_READALL", "OOM_MISSING_MEMLIMIT"}); err != nil {
+		t.Fatalf("cmdExplain failed: %v", err)
+	}
+	explainBytes, err := os.ReadFile(explainOut)
+	if err != nil {
+		t.Fatal(err)
+	}
+	explainText := string(explainBytes)
+	if !strings.Contains(explainText, "# MEMORY_UNBOUNDED_READALL") || !strings.Contains(explainText, "Prefer:") {
+		t.Fatalf("unexpected cmdExplain output:\n%s", explainText)
+	}
+
+	if err := cmdExplain(context.Background(), []string{"UNKNOWN_RULE"}); err == nil {
+		t.Fatal("expected error for unknown rule in cmdExplain")
 	}
 }

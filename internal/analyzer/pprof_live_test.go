@@ -1,9 +1,11 @@
 package analyzer
 
 import (
+	"context"
 	"net/http"
 	httppprof "net/http/pprof"
 	"net/http/httptest"
+	"runtime/pprof"
 	"strings"
 	"testing"
 	"time"
@@ -54,7 +56,7 @@ func TestAnalyzeLiveAndDiffPprof(t *testing.T) {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	rep, err := AnalyzeLivePprof(t.Context(), srv.URL)
+	rep, err := AnalyzeLivePprof(context.Background(), srv.URL)
 	if err != nil {
 		t.Fatalf("AnalyzeLivePprof failed: %v", err)
 	}
@@ -64,14 +66,15 @@ func TestAnalyzeLiveAndDiffPprof(t *testing.T) {
 	if rep.TotalGoroutines == 0 {
 		t.Fatal("expected >0 goroutines from live pprof")
 	}
-	if !rep.LeakProfileSupported {
-		t.Fatal("expected Go 1.27 goroutineleak endpoint to be supported")
+	wantLeak := pprof.Lookup("goroutineleak") != nil
+	if rep.LeakProfileSupported != wantLeak {
+		t.Fatalf("LeakProfileSupported = %v, want %v (goroutineleak lookup)", rep.LeakProfileSupported, wantLeak)
 	}
 	if rep.MemBlocks == nil || rep.MemBlocks.HeapSys == 0 || rep.MemBlocks.HeapAlloc == 0 {
 		t.Fatalf("expected populated MemBlocks from /debug/pprof/heap?debug=1, got %+v", rep.MemBlocks)
 	}
 
-	diff, err := DiffLivePprof(t.Context(), srv.URL, 100*time.Millisecond)
+	diff, err := DiffLivePprof(context.Background(), srv.URL, 100*time.Millisecond)
 	if err != nil {
 		t.Fatalf("DiffLivePprof failed: %v", err)
 	}
@@ -79,7 +82,7 @@ func TestAnalyzeLiveAndDiffPprof(t *testing.T) {
 		t.Fatal("expected Before and After snapshots in diff")
 	}
 
-	optRep, err := AnalyzeLivePprofWithOptions(t.Context(), srv.URL, PprofOptions{
+	optRep, err := AnalyzeLivePprofWithOptions(context.Background(), srv.URL, PprofOptions{
 		ForceGC:       true,
 		MemLimitBytes: 512 * 1024 * 1024,
 	})

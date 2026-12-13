@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 )
@@ -55,7 +56,7 @@ func TestParseEscapeOutputDeduplication(t *testing.T) {
 
 func TestAnalyzeEscapesLeakyApp(t *testing.T) {
 	dir := filepath.Join("..", "..", "examples", "leaky-app")
-	items, errs := AnalyzeEscapes(t.Context(), dir, "./...", NewSnippetReader())
+	items, errs := AnalyzeEscapes(context.Background(), dir, "./...", NewSnippetReader())
 	if len(errs) > 0 {
 		t.Fatalf("unexpected errors: %v", errs)
 	}

@@ -21,6 +21,8 @@ import (
 
 var hexAddrRe = regexp.MustCompile(`0x[0-9a-fA-F]+`)
 
+const maxPprofTextBytes = 64 << 20 // 64 MiB cap for text pprof dumps
+
 // PprofOptions configures live or offline pprof analysis and OOM risk thresholds.
 type PprofOptions struct {
 	ForceGC       bool
@@ -65,21 +67,29 @@ func AnalyzeLivePprofWithOptions(ctx context.Context, baseURL string, opts Pprof
 		leakErr       error
 	)
 
-	wg.Go(func() {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		heapData, _, heapErr = fetchURL(ctx, client, heapURL)
-	})
+	}()
 
-	wg.Go(func() {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		heapTextData, _, heapTextErr = fetchURL(ctx, client, heapTextURL)
-	})
+	}()
 
-	wg.Go(func() {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		goroutineData, _, goroutineErr = fetchURL(ctx, client, pprofBase+"/goroutine?debug=2")
-	})
+	}()
 
-	wg.Go(func() {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		leakData, leakStatus, leakErr = fetchURL(ctx, client, pprofBase+"/goroutineleak?debug=2")
-	})
+	}()
 
 	wg.Wait()
 
@@ -264,7 +274,7 @@ func ComputePprofDiffWithLimit(before, after *model.PprofReport, interval time.D
 // ParseGoroutineDump parses a Go runtime `?debug=2` goroutine stack dump into
 // clustered stack groups and per-state counts.
 func ParseGoroutineDump(r io.Reader, markConfirmedLeak bool) (clusters []model.GoroutineCluster, stateCounts map[string]int, total int) {
-	data, err := io.ReadAll(r)
+	data, err := io.ReadAll(io.LimitReader(r, maxPprofTextBytes))
 	if err != nil {
 		return nil, map[string]int{}, 0
 	}
@@ -303,9 +313,7 @@ func ParseGoroutineDump(r io.Reader, markConfirmedLeak bool) (clusters []model.G
 			clusterMap[sig] = c
 		}
 		c.Count++
-		if waitMin > c.MaxWaitMinutes {
-			c.MaxWaitMinutes = waitMin
-		}
+		c.MaxWaitMinutes = max(c.MaxWaitMinutes, waitMin)
 		if len(c.SampleIDs) < 5 {
 			c.SampleIDs = append(c.SampleIDs, id)
 		}
@@ -413,13 +421,13 @@ func populateHeapFromReader(report *model.PprofReport, r io.Reader) error {
 
 // ParseHeapMemStats parses `# runtime.MemStats` footer lines from `/debug/pprof/heap?debug=1`.
 func ParseHeapMemStats(r io.Reader) *model.RuntimeMemBlocks {
-	data, err := io.ReadAll(r)
+	data, err := io.ReadAll(io.LimitReader(r, maxPprofTextBytes))
 	if err != nil {
 		return nil
 	}
 	var m model.RuntimeMemBlocks
 	found := false
-	for line := range strings.SplitSeq(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		afterHash, ok := strings.CutPrefix(trimmed, "# ")
 		if !ok {

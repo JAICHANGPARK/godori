@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"go/ast"
@@ -28,18 +29,12 @@ type ScanOptions struct {
 // goroutine & memory risk detection on the target Go project.
 func Scan(ctx context.Context, opts ScanOptions) (*model.ScanReport, error) {
 	start := time.Now()
-	targetDir := opts.TargetDir
-	if targetDir == "" {
-		targetDir = "."
-	}
+	targetDir := cmp.Or(opts.TargetDir, ".")
 	absDir, err := filepath.Abs(targetDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve target directory: %w", err)
 	}
-	pattern := opts.Pattern
-	if pattern == "" {
-		pattern = "./..."
-	}
+	pattern := cmp.Or(opts.Pattern, "./...")
 
 	snippets := NewSnippetReader()
 	report := &model.ScanReport{
@@ -58,20 +53,24 @@ func Scan(ctx context.Context, opts ScanOptions) (*model.ScanReport, error) {
 	)
 
 	if !opts.Fast {
-		wg.Go(func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			escapes, escapeErrs = AnalyzeEscapes(ctx, absDir, pattern, snippets)
-		})
+		}()
 	}
 
-	wg.Go(func() {
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
 		cfg := &packages.Config{
 			Context: ctx,
-			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+			Mode:    packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedDeps | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 			Dir:     absDir,
 			Tests:   opts.IncludeTests,
 		}
 		pkgs, loadErr = packages.Load(cfg, pattern)
-	})
+	}()
 
 	wg.Wait()
 

@@ -9,7 +9,7 @@
 <h1 align="center">godori (花牌三鸟)</h1>
 
 <p align="center">
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -18,7 +18,7 @@
   <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.zh-CN.md">中文</a>
 </p>
 
-`godori` 是一款**零侵入、单二进制的 Go 1.27 内存与 Goroutine 分析工具** (CLI + Bubble Tea TUI + Antigravity Agent Skill)。无需修改业务代码，直接指定 `go.mod` 目录或在线 `pprof` 地址即可一次捕获三大问题:
+`godori` 是一款**零侵入、单二进制的 Go 1.22+ 内存与 Goroutine 分析工具** (CLI + Bubble Tea TUI + Antigravity Agent Skill)。无需修改业务代码，直接指定 `go.mod` 目录或在线 `pprof` 地址即可一次捕获三大问题:
 
 1. **堆逃逸分析与 8B 结构体内存块可视化** (`-gcflags="-m=2"` 去重分类 + 内存对齐前后对比)
 2. **Goroutine 启动地图与 14 项静态风险检测** (`go`、`wg.Go`、`errgroup.Go` 与云原生 OOM 规则)

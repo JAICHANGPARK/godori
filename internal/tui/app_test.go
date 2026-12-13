@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -10,7 +11,7 @@ import (
 )
 
 func TestProjectModelNavigationAndView(t *testing.T) {
-	m := NewProjectModel(t.Context(), "/demo", "./...")
+	m := NewProjectModel(context.Background(), "/demo", "./...")
 	updated, _ := m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	m = updated.(Model)
 
@@ -106,7 +107,7 @@ func TestProjectModelNavigationAndView(t *testing.T) {
 }
 
 func TestLiveModelView(t *testing.T) {
-	lm := NewLiveModel(t.Context(), "http://localhost:6060", 2*time.Second)
+	lm := NewLiveModel(context.Background(), "http://localhost:6060", 2*time.Second)
 	updated, _ := lm.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
 	lm = updated.(LiveModel)
 

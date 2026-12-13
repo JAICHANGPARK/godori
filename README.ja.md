@@ -9,7 +9,7 @@
 <h1 align="center">godori (ゴドリ)</h1>
 
 <p align="center">
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -18,7 +18,7 @@
   <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.zh-CN.md">中文</a>
 </p>
 
-`godori` は、対象プロジェクトのソースコードを**1行も変更せず**に `go.mod` ディレクトリやライブ `pprof` エンドポイントを即座に解析できる **Go 1.27 メモリ・Goroutine 解析ツール** (CLI + Bubble Tea TUI + Antigravity Agent Skill) です。
+`godori` は、対象プロジェクトのソースコードを**1行も変更せず**に `go.mod` ディレクトリやライブ `pprof` エンドポイントを即座に解析できる **Go 1.22+ メモリ・Goroutine 解析ツール** (CLI + Bubble Tea TUI + Antigravity Agent Skill) です。
 
 1. **ヒープエスケープ & 8B メモリブロック可視化** (`-gcflags="-m=2"` 重複排除 + Struct パディング Before/After)
 2. **Goroutine 生成マップ & 14 種類の静的リスク検出** (`go`, `wg.Go`, `errgroup.Go`, クラウド OOM ルール)

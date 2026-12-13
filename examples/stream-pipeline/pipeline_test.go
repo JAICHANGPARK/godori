@@ -16,14 +16,14 @@ func TestPipeline(t *testing.T) {
 
 func BenchmarkTransformStage(b *testing.B) {
 	stage := TransformStage("bench")
-	for b.Loop() {
+	for range b.N {
 		_ = stage(1)
 	}
 }
 
 func BenchmarkEncodeAny(b *testing.B) {
 	vals := []int{1, 2, 3, 4, 5, 6, 7, 8}
-	for b.Loop() {
+	for range b.N {
 		_ = EncodeAny(vals)
 	}
 }

@@ -9,7 +9,8 @@
 <h1 align="center">godori (고도리)</h1>
 
 <p align="center">
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml"><img src="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -21,7 +22,7 @@
 > **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
 > **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.
 
-`godori`는 대상 프로젝트의 코드를 **단 한 줄도 수정하지 않고** `go.mod` 디렉토리나 실시간 `pprof` 엔드포인트를 바로 분석하는 **단일 바이너리 Go 1.27 메모리·고루틴 분석 도구**입니다 (CLI + Bubble Tea TUI + Antigravity Agent Skill).
+`godori`는 대상 프로젝트의 코드를 **단 한 줄도 수정하지 않고** `go.mod` 디렉토리(Go 1.22~1.27+)나 실시간 `pprof` 엔드포인트를 바로 분석하는 **단일 바이너리 Go 1.22+ 메모리·고루틴 분석 도구**입니다 (CLI + Bubble Tea TUI + Antigravity Agent Skill).
 
 ---
 
@@ -135,6 +136,20 @@ cp -R /tmp/godori/skills/godori-oom-leak-guard ~/.cursor/skills/
 
 - `examples/leaky-app`: 종합 누수/이스케이프/패딩 + `--serve :6060` 라이브 `pprof`
 - `examples/http-api-service`: 멀티 패키지 웹 API (`cache`, `handler`, `worker`, `cmd/server`)
+- `examples/oom-incident-lab`: 실제 HTTP·Docker(`exit 137`) OOM, 고루틴 릭, GC 스래싱 재현 실습 ([가이드](./examples/oom-incident-lab/README.md))
 - `examples/stream-pipeline`: 라이브러리 전용 모듈 (클로저/박싱/팬아웃 병목)
 - `examples/clean-service`: Go 1.27 모범 사례 (경고 **0건**, 패딩 **0건** 검증)
 - 발표 자료: [slides/README.md](./slides/README.md) | [PDF](./slides/godori-devfest-2026.pdf) | [PPTX](./slides/godori-devfest-2026.pptx)
+
+---
+
+## 검증 및 신뢰성 (`make verify`)
+
+`godori`와 `godori-oom-leak-guard` 스킬은 `make verify` 및 GitHub Actions CI(Go 1.22 / 최신 버전)에서 결정론적으로 검증됩니다.
+
+- **14개 정적 규칙 정확도**: `Precision = 100.0%` | `Recall = 100.0%` | `FPR(오탐률) = 0.0%` (`TP=14, FP=0, FN=0, TN=14`)
+- **클린 컨트롤 & 셀프 도그푸딩**: `examples/clean-service` 경고 `0건`, `godori` 자체 스캔 HIGH 경고 `0건` 및 패딩 낭비 `0 B`
+- **스킬 무결성 & 래퍼 E2E**: `skills/`와 `.agents/skills/` 미러 바이트 일치, `SKILL.md` 규칙 ID 100% 유효성, `run-tool.sh` 게이트 E2E 통과
+- **수정 전후 실측 개선**: 구조체 크기 `-33.3%` (`72 B -> 48 B`), 문자열 루프 할당 `-98.4%`, 슬라이스 사전할당 `-100.0%`
+
+전체 자동 생성 리포트는 [docs/VERIFICATION.md](./docs/VERIFICATION.md) (`make verify-report`)에서 확인할 수 있습니다.

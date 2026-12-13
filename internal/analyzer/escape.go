@@ -22,9 +22,7 @@ func AnalyzeEscapes(ctx context.Context, targetDir, pattern string, snippets *Sn
 	if err != nil {
 		return nil, []string{fmt.Sprintf("resolve target dir: %v", err)}
 	}
-	if pattern == "" {
-		pattern = "./..."
-	}
+	pattern = cmp.Or(pattern, "./...")
 
 	tmpDir, err := os.MkdirTemp("", "godori-esc-*")
 	if err != nil {
@@ -112,7 +110,7 @@ func ParseEscapeOutput(raw string, absDir string, snippets *SnippetReader) []mod
 		currentItem = nil
 	}
 
-	for line := range strings.SplitSeq(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
+	for _, line := range strings.Split(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
 		trimmed := strings.TrimSpace(line)
 		if trimmed == "" {
 			continue
@@ -190,11 +188,11 @@ func parseDiagPrefix(line string) (file string, lineNum int, colNum int, msg str
 	if !found {
 		return "", 0, 0, "", false
 	}
-	rest, colStr, hasCol := strings.CutLast(beforeMsg, ":")
+	rest, colStr, hasCol := cutLast(beforeMsg, ":")
 	if !hasCol {
 		return "", 0, 0, "", false
 	}
-	filePart, lineStr, hasLine := strings.CutLast(rest, ":")
+	filePart, lineStr, hasLine := cutLast(rest, ":")
 	if !hasLine || filePart == "" {
 		return "", 0, 0, "", false
 	}
@@ -208,6 +206,14 @@ func parseDiagPrefix(line string) (file string, lineNum int, colNum int, msg str
 
 func isEscapeMessage(msg string) bool {
 	return strings.Contains(msg, "escapes to heap") || strings.HasPrefix(msg, "moved to heap:")
+}
+
+func cutLast(s, sep string) (string, string, bool) {
+	idx := strings.LastIndex(s, sep)
+	if idx < 0 {
+		return s, "", false
+	}
+	return s[:idx], s[idx+len(sep):], true
 }
 
 func extractEscapeExpr(msg string) string {

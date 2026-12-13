@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -76,11 +77,28 @@ func TestScanAllExampleProjects(t *testing.T) {
 			wantZeroPadding:  true,
 			minSpawns:        1,
 		},
+		{
+			name:               "oom-incident-lab",
+			dir:                filepath.Join("..", "..", "examples", "oom-incident-lab"),
+			minPackages:        1,
+			wantPaddingStructs: []string{"IncidentRecord"},
+			wantRules: []string{
+				"OOM_MISSING_MEMLIMIT",
+				"MEMORY_UNBOUNDED_READALL",
+				"RESOURCE_UNCLOSED_HTTP_BODY",
+				"MEMORY_UNBOUNDED_MAP_GROWTH",
+				"MEMORY_SUBSLICE_RETENTION",
+				"GOROUTINE_UNBOUNDED_LOOP",
+				"GOROUTINE_NO_CANCEL",
+				"GOROUTINE_MISSING_CANCEL",
+			},
+			minSpawns: 1,
+		},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rep, err := Scan(t.Context(), ScanOptions{
+			rep, err := Scan(context.Background(), ScanOptions{
 				TargetDir: tc.dir,
 				Pattern:   "./...",
 			})
@@ -131,10 +149,11 @@ func TestBenchAllExampleProjects(t *testing.T) {
 		filepath.Join("..", "..", "examples", "http-api-service"),
 		filepath.Join("..", "..", "examples", "stream-pipeline"),
 		filepath.Join("..", "..", "examples", "clean-service"),
+		filepath.Join("..", "..", "examples", "oom-incident-lab"),
 	}
 	for _, dir := range dirs {
 		t.Run(filepath.Base(dir), func(t *testing.T) {
-			rep, err := RunBench(t.Context(), BenchOptions{
+			rep, err := RunBench(context.Background(), BenchOptions{
 				TargetDir:    dir,
 				Pattern:      "./...",
 				BenchPattern: ".",

@@ -1,6 +1,7 @@
 package analyzer
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -43,7 +44,7 @@ func TestBuildMemoryBlocksAndCleanStructLayout(t *testing.T) {
 	}
 
 	cleanDir := filepath.Join("..", "..", "examples", "clean-service")
-	rep, err := Scan(t.Context(), ScanOptions{TargetDir: cleanDir, Pattern: "./..."})
+	rep, err := Scan(context.Background(), ScanOptions{TargetDir: cleanDir, Pattern: "./..."})
 	if err != nil {
 		t.Fatalf("Scan(clean-service) failed: %v", err)
 	}
@@ -60,7 +61,7 @@ func TestBuildMemoryBlocksAndCleanStructLayout(t *testing.T) {
 
 func TestAnalyzePaddingLeakyApp(t *testing.T) {
 	dir := filepath.Join("..", "..", "examples", "leaky-app")
-	report, err := Scan(t.Context(), ScanOptions{
+	report, err := Scan(context.Background(), ScanOptions{
 		TargetDir: dir,
 		Pattern:   "./...",
 	})

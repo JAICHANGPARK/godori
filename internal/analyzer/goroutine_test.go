@@ -1,9 +1,12 @@
 package analyzer
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -12,7 +15,7 @@ import (
 
 func TestAnalyzeStaticLeakyApp(t *testing.T) {
 	dir := filepath.Join("..", "..", "examples", "leaky-app")
-	report, err := Scan(t.Context(), ScanOptions{
+	report, err := Scan(context.Background(), ScanOptions{
 		TargetDir: dir,
 		Pattern:   "./...",
 	})
@@ -47,11 +50,36 @@ func TestAnalyzeStaticLeakyApp(t *testing.T) {
 	}
 }
 
-func TestAnalyzeStaticDetectsWaitGroupGoInSelfRepo(t *testing.T) {
-	repoRoot := filepath.Join("..", "..")
-	report, err := Scan(t.Context(), ScanOptions{
-		TargetDir: repoRoot,
-		Pattern:   "./internal/analyzer",
+func TestAnalyzeStaticDetectsWaitGroupGo(t *testing.T) {
+	if !goRuntimeAtLeast(1, 25) {
+		t.Skip("sync.WaitGroup.Go requires Go 1.25+")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/wggo\ngo 1.25\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(`package main
+
+import "sync"
+
+func unboundedWaitGroupLoop(items []int) {
+	var wg sync.WaitGroup
+	for _, it := range items {
+		wg.Go(func() {
+			_ = it
+		})
+	}
+	wg.Wait()
+}
+
+func main() {}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	report, err := Scan(context.Background(), ScanOptions{
+		TargetDir: dir,
+		Pattern:   "./...",
 	})
 	if err != nil {
 		t.Fatalf("Scan failed: %v", err)
@@ -64,8 +92,32 @@ func TestAnalyzeStaticDetectsWaitGroupGoInSelfRepo(t *testing.T) {
 		}
 	}
 	if !foundWGGo {
-		t.Fatalf("expected wg.Go spawns in internal/analyzer, got %+v", report.GoroutineSpawns)
+		t.Fatalf("expected wg.Go spawns, got %+v", report.GoroutineSpawns)
 	}
+	if !slices.ContainsFunc(report.Findings, func(f model.Finding) bool { return f.RuleID == "GOROUTINE_UNBOUNDED_LOOP" }) {
+		t.Fatalf("expected GOROUTINE_UNBOUNDED_LOOP for unbounded wg.Go loop")
+	}
+}
+
+func goRuntimeAtLeast(wantMaj, wantMin int) bool {
+	ver := strings.TrimPrefix(runtime.Version(), "go")
+	parts := strings.Split(ver, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	minStr := parts[1]
+	for i, r := range minStr {
+		if r < '0' || r > '9' {
+			minStr = minStr[:i]
+			break
+		}
+	}
+	minV, err2 := strconv.Atoi(minStr)
+	if err1 != nil || err2 != nil {
+		return false
+	}
+	return maj > wantMaj || (maj == wantMaj && minV >= wantMin)
 }
 
 func TestOOMStaticRulesAndLimiterAccuracy(t *testing.T) {
@@ -77,15 +129,14 @@ func TestOOMStaticRulesAndLimiterAccuracy(t *testing.T) {
 		}
 	}
 
-	writeTempFile("go.mod", "module example.com/oomtest\ngo 1.27\n")
-	writeTempFile("Dockerfile", "FROM golang:1.27\nCMD [\"/app\"]\n")
+	writeTempFile("go.mod", "module example.com/oomtest\ngo 1.22\n")
+	writeTempFile("Dockerfile", "FROM golang:1.22\nCMD [\"/app\"]\n")
 	writeTempFile("main.go", `package main
 
 import (
 	"bytes"
 	"io"
 	"net/http"
-	"sync"
 )
 
 type cacheStore struct {
@@ -145,20 +196,10 @@ func unboundedChannelLoop(items []int, out chan<- int) {
 	}
 }
 
-func unboundedWaitGroupLoop(items []int) {
-	var wg sync.WaitGroup
-	for _, it := range items {
-		wg.Go(func() {
-			_ = it
-		})
-	}
-	wg.Wait()
-}
-
 func main() {}
 `)
 
-	report, err := Scan(t.Context(), ScanOptions{TargetDir: dir, Pattern: "./..."})
+	report, err := Scan(context.Background(), ScanOptions{TargetDir: dir, Pattern: "./..."})
 	if err != nil {
 		t.Fatalf("Scan failed: %v", err)
 	}
@@ -183,23 +224,23 @@ func main() {}
 			t.Errorf("expected exactly 1 finding for %s, got %d (all=%+v)", rule, counts[rule], report.Findings)
 		}
 	}
-	if counts["GOROUTINE_UNBOUNDED_LOOP"] != 2 {
-		t.Errorf("expected 2 GOROUTINE_UNBOUNDED_LOOP findings (non-sem send + wg.Go), got %d", counts["GOROUTINE_UNBOUNDED_LOOP"])
+	if counts["GOROUTINE_UNBOUNDED_LOOP"] != 1 {
+		t.Errorf("expected 1 GOROUTINE_UNBOUNDED_LOOP finding (non-sem send), got %d", counts["GOROUTINE_UNBOUNDED_LOOP"])
 	}
 }
 
 func TestContainerMemLimitSuppressedByEnvOrCode(t *testing.T) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/memok\ngo 1.27\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/memok\ngo 1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM golang:1.27\nENV GOMEMLIMIT=512MiB\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM golang:1.22\nENV GOMEMLIMIT=512MiB\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\nfunc main() {}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rep, err := Scan(t.Context(), ScanOptions{TargetDir: dir, Pattern: "./..."})
+	rep, err := Scan(context.Background(), ScanOptions{TargetDir: dir, Pattern: "./..."})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,13 +249,13 @@ func TestContainerMemLimitSuppressedByEnvOrCode(t *testing.T) {
 	}
 
 	// Now remove GOMEMLIMIT from Dockerfile, but call debug.SetMemoryLimit in Go code.
-	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM golang:1.27\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte("FROM golang:1.22\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\nimport \"runtime/debug\"\nfunc main() { debug.SetMemoryLimit(512 << 20) }\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	rep, err = Scan(t.Context(), ScanOptions{TargetDir: dir, Pattern: "./..."})
+	rep, err = Scan(context.Background(), ScanOptions{TargetDir: dir, Pattern: "./..."})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,13 +1,11 @@
-// Package format renders godori reports in text, JSON (encoding/json/v2), and Markdown.
+// Package format renders godori reports in text, JSON (encoding/json), and Markdown.
 package format
 
 import (
 	"cmp"
-	"encoding/json/jsontext"
-	json "encoding/json/v2"
+	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"slices"
 	"strings"
 
@@ -38,13 +36,11 @@ func ParseFormat(s string) (Format, error) {
 	}
 }
 
-// WriteJSON writes any report value as indented JSON using encoding/json/v2.
+// WriteJSON writes any report value as indented JSON using encoding/json.
 func WriteJSON(w io.Writer, v any) error {
-	if err := json.MarshalWrite(w, v, jsontext.WithIndent("  ")); err != nil {
-		return err
-	}
-	_, err := io.WriteString(w, "\n")
-	return err
+	enc := json.NewEncoder(w)
+	enc.SetIndent("", "  ")
+	return enc.Encode(v)
 }
 
 // WriteScanReport writes a ScanReport in the requested format (English).
@@ -357,7 +353,7 @@ func writePprofText(w io.Writer, r *model.PprofReport, lang i18n.Lang) error {
 
 	if len(r.StateCounts) > 0 {
 		fmt.Fprintf(w, "=== %s ===\n", i18n.T(lang, "sec.goroutine_states"))
-		keys := slices.Sorted(maps.Keys(r.StateCounts))
+		keys := sortedMapKeys(r.StateCounts)
 		for _, k := range keys {
 			fmt.Fprintf(w, "  %-24s %d\n", k, r.StateCounts[k])
 		}
@@ -635,4 +631,13 @@ func topEscapeFiles(escapes []model.EscapeItem, limit int) []fileEscapeCount {
 		list = list[:limit]
 	}
 	return list
+}
+
+func sortedMapKeys(m map[string]int) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
 }

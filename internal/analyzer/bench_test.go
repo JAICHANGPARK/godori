@@ -1,13 +1,14 @@
 package analyzer
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 )
 
 func TestRunBenchLeakyApp(t *testing.T) {
 	dir := filepath.Join("..", "..", "examples", "leaky-app")
-	rep, err := RunBench(t.Context(), BenchOptions{
+	rep, err := RunBench(context.Background(), BenchOptions{
 		TargetDir:    dir,
 		Pattern:      "./...",
 		BenchPattern: ".",

@@ -15,13 +15,13 @@ func TestBasic(t *testing.T) {
 
 func BenchmarkBuildReportSlow(b *testing.B) {
 	items := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
-	for b.Loop() {
+	for range b.N {
 		_ = BuildReportSlow(items)
 	}
 }
 
 func BenchmarkCollectWithoutCap(b *testing.B) {
-	for b.Loop() {
+	for range b.N {
 		_ = CollectWithoutCap(200)
 	}
 }

@@ -15,7 +15,7 @@ func TestFormatItemsCSV(t *testing.T) {
 
 func BenchmarkFormatItemsCSV(b *testing.B) {
 	items := []string{"alpha", "beta", "gamma", "delta", "epsilon"}
-	for b.Loop() {
+	for range b.N {
 		_ = FormatItemsCSV(items)
 	}
 }

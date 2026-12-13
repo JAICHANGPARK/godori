@@ -15,6 +15,7 @@ import (
 
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
 	"github.com/JAICHANGPARK/godori/internal/format"
+	"github.com/JAICHANGPARK/godori/internal/guidelines"
 	"github.com/JAICHANGPARK/godori/internal/i18n"
 	"github.com/JAICHANGPARK/godori/internal/model"
 	"golang.org/x/tools/go/packages"
@@ -59,6 +60,10 @@ func main() {
 		err = cmdPprof(ctx, args)
 	case "tui":
 		err = cmdTUI(ctx, args)
+	case "list":
+		err = cmdList(ctx, args)
+	case "explain":
+		err = cmdExplain(ctx, args)
 	case "version", "-v", "--version":
 		fmt.Printf("godori v%s (%s %s/%s)\n", appVersion, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		return
@@ -72,7 +77,8 @@ func main() {
 	}
 
 	if err != nil {
-		if ee, ok := errors.AsType[*exitError](err); ok {
+		var ee *exitError
+		if errors.As(err, &ee) {
 			fmt.Fprintf(os.Stderr, "gate failed: %s\n", ee.msg)
 			os.Exit(ee.code)
 		}
@@ -95,12 +101,16 @@ Commands:
   bench [dir]       Run benchmarks with -benchmem and -memprofile pprof analysis
   pprof [url]       Analyze live pprof endpoint (or offline --heap / --goroutine files)
   tui [dir]         Launch interactive TUI (or --pprof <url> for live monitor)
+  list              List Go-version-aware OOM & leak prevention guidelines
+  explain <id...>   Explain specific OOM & leak guidelines with Avoid/Prefer examples
   version           Print godori and Go toolchain version
 
 Examples:
   godori scan ./examples/leaky-app
   godori scan ./examples/leaky-app --format json
   godori scan ./examples/clean-service --fail-on high
+  godori list --file-path ./examples/http-api-service/internal/handler/handler.go
+  godori explain MEMORY_UNBOUNDED_READALL OOM_MISSING_MEMLIMIT
   godori bench ./examples/leaky-app --bench .
   godori pprof http://localhost:6060 --diff 3s --gc --mem-limit 512MiB --fail-on-leak
   godori tui ./examples/leaky-app
@@ -612,8 +622,79 @@ func argOrDot(args []string) string {
 func loadPackages(ctx context.Context, absDir, pattern string) ([]*packages.Package, error) {
 	cfg := &packages.Config{
 		Context: ctx,
-		Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
+		Mode:    packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedImports | packages.NeedDeps | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 		Dir:     absDir,
 	}
 	return packages.Load(cfg, pattern)
+}
+
+func cmdList(_ context.Context, args []string) error {
+	fs := flag.NewFlagSet("list", flag.ContinueOnError)
+	filePath := fs.String("file-path", "", "optional Go file or directory to resolve go.mod Go version")
+	goVersion := fs.String("go-version", "", "explicit Go version override (e.g. 1.24)")
+	category := fs.String("category", "", "optional category filter: oom, memory, goroutine, resource")
+	outFmt := fs.String("format", "text", "output format: text, json")
+	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	if err := parseFlagsPermissive(fs, args); err != nil {
+		return err
+	}
+
+	resolved := guidelines.ResolveGoVersion(*filePath, *goVersion)
+	items := guidelines.List(resolved, *category)
+
+	return writeToOutput(*outFile, func(w io.Writer) error {
+		switch strings.ToLower(strings.TrimSpace(*outFmt)) {
+		case "json":
+			payload := struct {
+				GoVersion  string                  `json:"goVersion"`
+				Guidelines []guidelines.Guideline `json:"guidelines"`
+			}{
+				GoVersion:  resolved,
+				Guidelines: items,
+			}
+			return format.WriteJSON(w, payload)
+		case "", "text", "txt":
+			for _, g := range items {
+				fmt.Fprintf(w, "%s [%s|%s]: %s\n", g.ID, strings.ToUpper(g.Severity), g.Category, g.Summary)
+			}
+			return nil
+		default:
+			return fmt.Errorf("unsupported format %q (expected text or json)", *outFmt)
+		}
+	})
+}
+
+func cmdExplain(_ context.Context, args []string) error {
+	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
+	outFmt := fs.String("format", "text", "output format: text, json")
+	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
+	if err := parseFlagsPermissive(fs, args); err != nil {
+		return err
+	}
+
+	items, err := guidelines.Explain(fs.Args())
+	if err != nil {
+		return err
+	}
+
+	return writeToOutput(*outFile, func(w io.Writer) error {
+		switch strings.ToLower(strings.TrimSpace(*outFmt)) {
+		case "json":
+			return format.WriteJSON(w, items)
+		case "", "text", "txt":
+			for i, g := range items {
+				if i > 0 {
+					fmt.Fprintln(w)
+				}
+				fmt.Fprintf(w, "# %s (%s, %s, Go %s+)\n", g.ID, g.Severity, g.Category, g.MinGoVersion)
+				fmt.Fprintf(w, "Why: %s\n", g.Why)
+				fmt.Fprintf(w, "Detection: %s\n", g.Detection)
+				fmt.Fprintf(w, "Avoid:\n```go\n%s\n```\n", g.Avoid)
+				fmt.Fprintf(w, "Prefer:\n```go\n%s\n```\n", g.Prefer)
+			}
+			return nil
+		default:
+			return fmt.Errorf("unsupported format %q (expected text or json)", *outFmt)
+		}
+	})
 }

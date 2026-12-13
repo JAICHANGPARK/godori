@@ -46,7 +46,7 @@ func CollectPreallocated(n int) []int {
 	return out
 }
 
-// ProcessBounded bounds concurrency with a semaphore channel and sync.WaitGroup.Go.
+// ProcessBounded bounds concurrency with a semaphore channel and sync.WaitGroup.
 func ProcessBounded(ctx context.Context, jobs []int, maxWorkers int) int64 {
 	if maxWorkers <= 0 {
 		maxWorkers = 1
@@ -61,7 +61,9 @@ func ProcessBounded(ctx context.Context, jobs []int, maxWorkers int) int64 {
 			break
 		case sem <- struct{}{}:
 		}
-		wg.Go(func() {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 			defer func() { <-sem }()
 			select {
 			case <-ctx.Done():
@@ -69,7 +71,7 @@ func ProcessBounded(ctx context.Context, jobs []int, maxWorkers int) int64 {
 			default:
 				sum.Add(int64(job))
 			}
-		})
+		}()
 	}
 	wg.Wait()
 	return sum.Load()

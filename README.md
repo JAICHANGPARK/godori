@@ -9,7 +9,8 @@
 <h1 align="center">godori (고도리)</h1>
 
 <p align="center">
-  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml"><img src="https://github.com/JAICHANGPARK/godori/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.22%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
   <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
 </p>
@@ -21,7 +22,7 @@
 > **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
 > **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.
 
-`godori` is a **zero-intrusion, single-binary Go 1.27 memory & goroutine analyzer** (CLI + Bubble Tea TUI + Antigravity Agent Skill). Point it at any `go.mod` directory or live `pprof` endpoint without modifying application code to diagnose heap escapes, struct padding waste, goroutine leaks, container OOM risks, and benchmark allocations.
+`godori` is a **zero-intrusion, single-binary Go 1.22+ memory & goroutine analyzer** (CLI + Bubble Tea TUI + Antigravity Agent Skill). Point it at any `go.mod` directory (Go 1.22 through 1.27+) or live `pprof` endpoint without modifying application code to diagnose heap escapes, struct padding waste, goroutine leaks, container OOM risks, and benchmark allocations.
 
 ---
 
@@ -149,7 +150,7 @@ godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc
 | **MED** | `MEMORY_UNBOUNDED_MAP_GROWTH` | `memory` | Global/long-lived map written without `delete`/`clear`/eviction cap |
 | **MED** | `MEMORY_DEFER_IN_LOOP` | `resource` | `defer` inside loop -> extract iteration to helper function |
 | **MED** | `RESOURCE_UNCLOSED_TICKER` | `resource` | `time.NewTicker` without `Stop()` -> `defer ticker.Stop()` |
-| **LOW** | `MEMORY_SUBSLICE_RETENTION` | `memory` | Returning sub-slice of large `ReadAll`/`ReadFile` buffer -> `bytes.Clone` |
+| **MED** | `MEMORY_SUBSLICE_RETENTION` | `memory` | Returning sub-slice of large `ReadAll`/`ReadFile` buffer -> `bytes.Clone` |
 | **LOW** | `MEMORY_LOOP_STRING_CONCAT` | `memory` | String `+=` inside loop -> `strings.Builder` with `Grow` |
 | **LOW** | `MEMORY_LOOP_SLICE_APPEND_NO_CAP` | `memory` | Zero-cap slice `append` in loop -> `make([]T, 0, n)` |
 
@@ -206,6 +207,7 @@ cp -R /tmp/godori/skills/godori-oom-leak-guard ~/.cursor/skills/
 | :--- | :--- | :--- |
 | `examples/leaky-app` | Single-package leaks, escapes, padding + `--serve :6060` live `pprof` | `godori scan ./examples/leaky-app` |
 | `examples/http-api-service` | Multi-package web API (`cache`, `handler`, `worker`, `cmd/server`) | `godori scan ./examples/http-api-service` |
+| `examples/oom-incident-lab` | Runnable HTTP + Docker (`exit 137`) OOM, goroutine leak & GC thrash lab | `godori scan ./examples/oom-incident-lab` |
 | `examples/stream-pipeline` | Library-only module with closure/boxing/fan-out bottlenecks | `godori bench ./examples/stream-pipeline` |
 | `examples/clean-service` | Go 1.27 best-practice reference (`0` findings, `0` padding issues) | `godori scan ./examples/clean-service` |
 
@@ -216,6 +218,19 @@ cp -R /tmp/godori/skills/godori-oom-leak-guard ~/.cursor/skills/
 Official GDG DevFest 2026 template presentation deck:
 - **Slides & Notes**: [slides/README.md](./slides/README.md)
 - **Offline Exports**: [godori-devfest-2026.pdf](./slides/godori-devfest-2026.pdf) | [godori-devfest-2026.pptx](./slides/godori-devfest-2026.pptx)
+
+## Verification & Reliability
+
+`godori` and the `godori-oom-leak-guard` skill are verified deterministically via `make verify` (GitHub Actions CI on Go 1.22 & latest):
+
+- **14-Rule Static Accuracy**: `Precision = 100.0%` | `Recall = 100.0%` | `FPR = 0.0%` (`TP=14, FP=0, FN=0, TN=14`)
+- **Clean Control & Self-Dogfooding**: `0` findings on `examples/clean-service`; `0` HIGH findings and `0 B` padding waste on `godori` itself
+- **Skill Integrity & E2E**: byte-identical `skills/` & `.agents/skills/` mirrors, 100% `SKILL.md` rule ID coverage, and `run-tool.sh` gate verification
+- **Measured Fix Impact**: `-33.3%` struct size (`72 B -> 48 B`), `-98.4%` loop concat allocs, `-100.0%` preallocated slice allocs
+
+See the full auto-generated scorecard at [docs/VERIFICATION.md](./docs/VERIFICATION.md) (`make verify-report`).
+
+---
 
 ## Development & Contributing
 
