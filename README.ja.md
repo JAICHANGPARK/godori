@@ -1,10 +1,22 @@
-# godori (ゴドリ)
+<p align="center">
+  <img src="./docs/assets/banner.png" alt="godori banner" width="100%" />
+</p>
 
-[![Go Version](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![GDG DevFest 2026](https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white)](./slides/README.md)
+<p align="center">
+  <img src="./docs/assets/icon.png" alt="godori icon" width="96" />
+</p>
 
-[English](./README.md) | [한국어](./README.ko.md) | [日本語](./README.ja.md) | [中文](./README.zh-CN.md)
+<h1 align="center">godori (ゴドリ)</h1>
+
+<p align="center">
+  <a href="https://go.dev/"><img src="https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white" alt="Go Version" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+  <a href="./slides/README.md"><img src="https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white" alt="GDG DevFest 2026" /></a>
+</p>
+
+<p align="center">
+  <a href="./README.md">English</a> | <a href="./README.ko.md">한국어</a> | <a href="./README.ja.md">日本語</a> | <a href="./README.zh-CN.md">中文</a>
+</p>
 
 `godori` は、対象プロジェクトのソースコードを**1行も変更せず**に `go.mod` ディレクトリやライブ `pprof` エンドポイントを即座に解析できる **Go 1.27 メモリ・Goroutine 解析ツール** (CLI + Bubble Tea TUI + Antigravity Agent Skill) です。
 
@@ -52,3 +64,27 @@ godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc --lang ja
 - `OOM_MISSING_MEMLIMIT`: `GOMEMLIMIT` / `debug.SetMemoryLimit` 未設定を検出
 - `MEMORY_UNBOUNDED_READALL`, `RESOURCE_UNCLOSED_HTTP_BODY`, `MEMORY_UNBOUNDED_MAP_GROWTH`, `MEMORY_SUBSLICE_RETENTION` を静的検出
 - `--diff` + `--mem-limit` により現在のヒープ増加速度から OOM 到達予測時間 (ETA) を算出
+
+---
+
+## AI エージェントスキル (`godori-oom-leak-guard`)
+
+`JetBrains/go-modern-guidelines` のように Go バージョンを自動認識する独立配布スキル ([`skills/godori-oom-leak-guard/`](./skills/godori-oom-leak-guard/SKILL.md)) を提供しています（初回実行時に自動インストールする `run-tool.sh` / `run-tool.ps1` ラッパー付き）。
+
+```bash
+# 方法 1: skills CLI でインストール（推奨: Antigravity / Claude Code / Codex / Cursor など）
+npx skills add JAICHANGPARK/godori --skill godori-oom-leak-guard
+npx skills add JAICHANGPARK/godori --skill godori-oom-leak-guard -g
+```
+
+| エージェント | プロジェクト単位パス | グローバルパス |
+| :--- | :--- | :--- |
+| **Antigravity** | `.agents/skills/godori-oom-leak-guard` | `~/.gemini/config/skills/godori-oom-leak-guard` |
+| **Claude Code** | `.claude/skills/godori-oom-leak-guard` | `~/.claude/skills/godori-oom-leak-guard` |
+| **OpenAI Codex** | `.agents/skills/godori-oom-leak-guard` | `~/.codex/skills/godori-oom-leak-guard` |
+| **Cursor** | `.cursor/skills/godori-oom-leak-guard` | `~/.cursor/skills/godori-oom-leak-guard` |
+| **Gemini CLI / 汎用** | `.agents/skills/godori-oom-leak-guard` | `~/.agents/skills/godori-oom-leak-guard` |
+
+1. **Go バージョン別 OOM・リークルール一覧**: `godori list --file-path path/to/file.go`
+2. **修正パターン (Avoid/Prefer) 確認**: `godori explain MEMORY_UNBOUNDED_READALL OOM_MISSING_MEMLIMIT`
+3. **変更前後の高速検証**: `godori scan <dir> --fast --format json --fail-on high`
