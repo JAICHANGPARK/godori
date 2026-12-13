@@ -27,8 +27,8 @@
 > **What's inside the TUI (`godori tui`)**
 > 1. **Overview**: Instant <1s project summary & highest-severity OOM/leak alerts.
 > 2. **Heap Escapes**: Compiler-verified (`-gcflags="-m=2"`) lines creating extra GC pressure.
-> 3. **Memory Blocks**: 8-byte CPU word layout showing wasted padding (`..`) vs. reordered savings.
-> 4. **Goroutines & Risks**: Leak root cause + exact fix (`ctx.Done()`), with live `L` language toggle (`EN` / `한국어` / `中文` / `日本語`).
+> 3. **Memory Blocks**: 8-byte CPU word layout showing wasted padding (`..`) + press `f` for live auto-fix diff preview (`[/]` to scroll).
+> 4. **Goroutines & Risks**: Press `s` to filter by severity, `Enter` for Avoid/Prefer Go fixes, and `L` to toggle `EN` / `한국어` / `中文` / `日本語` live.
 
 > **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
 > **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.

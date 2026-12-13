@@ -21,14 +21,14 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/demo.gif" alt="godori interactive tutorial demo" width="100%" />
+  <img src="./docs/assets/demo.ja.gif" alt="godori インタラクティブチュートリアルデモ" width="100%" />
 </p>
 
 > **TUI 画面ガイド (`godori tui`)**
 > 1. **Overview**: 1秒未満の全体スキャンサマリーと重大度順（`HIGH`）OOM・リーク警告
 > 2. **Heap Escapes**: コンパイラ（`-gcflags="-m=2"`）根拠で GC 負荷を増やすコード行を特定
-> 3. **Memory Blocks**: 8B ブロック内の無駄なパディング（`..`）と並び替え後の削減効果を可視化
-> 4. **Goroutines & Risks**: Goroutine リーク原因・修正例と `L` キーによる即時言語切替（`EN` / `한국어` / `中文` / `日本語`）
+> 3. **Memory Blocks**: 8B パディング（`..`）可視化 ＋ `f` キーで自動修正 Diff プレビュー（`[/]` スクロール）
+> 4. **Goroutines & Risks**: `s` キー重要度フィルタ、`Enter` で Avoid/Prefer 修正ガイド、`L` キーで即時言語切替（`EN` / `한국어` / `中文` / `日本語`）
 
 > **Go + 道理 (Dori)**: Go のメモリと Goroutine が動く道理を見抜く解析ツール  
 > **3つの領域**: ① ヒープエスケープ・8B メモリブロック ② Goroutine リーク・OOM リスク ③ ランタイム `pprof`・`goroutineleak` を一括診断します。

@@ -21,14 +21,14 @@
 </p>
 
 <p align="center">
-  <img src="./docs/assets/demo.gif" alt="godori interactive tutorial demo" width="100%" />
+  <img src="./docs/assets/demo.zh-CN.gif" alt="godori 交互式教程演示" width="100%" />
 </p>
 
 > **TUI 界面导览 (`godori tui`)**
 > 1. **Overview**：1 秒内完成项目总览与高危（`HIGH`）OOM/泄漏优先告警
 > 2. **Heap Escapes**：基于 Go 编译器（`-gcflags="-m=2"`）实证定位增加 GC 压力的代码行
-> 3. **Memory Blocks**：8B 内存块可视化对比浪费的红色填充（`..`）与重排优化收益
-> 4. **Goroutines & Risks**：定位泄漏原因与修复建议，支持按 `L` 键实时切换多语言（`EN` / `한국어` / `中文` / `日本語`）
+> 3. **Memory Blocks**：8B 内存块可视化对比填充（`..`）与按 `f` 实时预览自动修复 Diff（`[/]` 滚动）
+> 4. **Goroutines & Risks**：按 `s` 筛选风险级别、`Enter` 展开 Avoid/Prefer 修复示例、`L` 实时切换多语言（`EN` / `한국어` / `中文` / `日本語`）
 
 > **Go + 道理 (Dori)**: 洞察 Go 内存与 Goroutine 运行道理的分析工具  
 > **三大能力**: ① 堆逃逸 · 8B 内存块对齐 ② Goroutine 泄漏 · OOM 风险 ③ 运行时 `pprof` · `goroutineleak` 一站式诊断。
