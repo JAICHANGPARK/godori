@@ -16,23 +16,23 @@ data into compact, line-mapped JSON or Markdown reports before proposing or appl
 ## Workflow
 
 1. **Run baseline project scan**
-   Execute [run-goscope.sh](./scripts/run-goscope.sh) against the target Go module directory:
+   Execute [run-godori.sh](./scripts/run-godori.sh) against the target Go module directory:
    ```sh
-   sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-goscope.sh" scan <target-dir> --format json
+   sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-godori.sh" scan <target-dir> --format json
    ```
 
 2. **Collect runtime & OOM evidence (when available)**
    - If benchmarks exist in `<target-dir>`:
      ```sh
-     sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-goscope.sh" bench <target-dir> --format json
+     sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-godori.sh" bench <target-dir> --format json
      ```
    - If a live `pprof` HTTP server URL is provided (e.g. `http://localhost:6060`):
      ```sh
-     sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-goscope.sh" pprof <url> --diff 3s --gc --mem-limit 512MiB --format json
+     sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-godori.sh" pprof <url> --diff 3s --gc --mem-limit 512MiB --format json
      ```
    - If offline crash/pre-OOM dumps (`.pprof` / `goroutine?debug=2`) are provided:
      ```sh
-     sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-goscope.sh" pprof --heap heap.pprof --goroutine goroutine.txt --mem-limit 512MiB --format json
+     sh ".agents/skills/go-memory-goroutine-analyzer/scripts/run-godori.sh" pprof --heap heap.pprof --goroutine goroutine.txt --mem-limit 512MiB --format json
      ```
 
 3. **Triage in priority order**

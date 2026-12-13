@@ -16,7 +16,6 @@ import (
 	"github.com/JAICHANGPARK/godori/internal/analyzer"
 	"github.com/JAICHANGPARK/godori/internal/format"
 	"github.com/JAICHANGPARK/godori/internal/model"
-	"github.com/JAICHANGPARK/godori/internal/tui"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -114,6 +113,7 @@ func cmdScan(ctx context.Context, args []string) error {
 	outFmt := fs.String("format", "text", "output format: text, json, md")
 	outFile := fs.String("out", "", "optional output file path (defaults to stdout)")
 	tests := fs.Bool("tests", false, "include test files in static AST/type analysis")
+	fast := fs.Bool("fast", false, "skip compiler escape build for ultra-fast AST/padding scan")
 	failOn := fs.String("fail-on", "", "exit code 3 if findings meet severity threshold: high, medium, low")
 	if err := parseFlagsPermissive(fs, args); err != nil {
 		return err
@@ -130,6 +130,7 @@ func cmdScan(ctx context.Context, args []string) error {
 		TargetDir:    dir,
 		Pattern:      *pattern,
 		IncludeTests: *tests,
+		Fast:         *fast,
 	})
 	if err != nil {
 		return err
@@ -404,13 +405,13 @@ func cmdTUI(ctx context.Context, args []string) error {
 	}
 
 	if *pprofURL != "" {
-		return tui.RunLivePprofTUIWithOptions(ctx, *pprofURL, *interval, analyzer.PprofOptions{
+		return runLivePprofTUIWithOptions(ctx, *pprofURL, *interval, analyzer.PprofOptions{
 			ForceGC:       *forceGC,
 			MemLimitBytes: memLimitBytes,
 		})
 	}
 	dir := argOrDot(fs.Args())
-	return tui.RunProjectTUI(ctx, dir, *pattern)
+	return runProjectTUI(ctx, dir, *pattern)
 }
 
 func validateFailOn(failOn string) error {

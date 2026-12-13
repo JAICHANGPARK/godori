@@ -154,6 +154,8 @@ func unboundedWaitGroupLoop(items []int) {
 	}
 	wg.Wait()
 }
+
+func main() {}
 `)
 
 	report, err := Scan(t.Context(), ScanOptions{TargetDir: dir, Pattern: "./..."})

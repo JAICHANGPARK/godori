@@ -21,6 +21,7 @@ type ScanOptions struct {
 	TargetDir    string
 	Pattern      string
 	IncludeTests bool
+	Fast         bool // Skip compiler -gcflags=-m=2 escape build for sub-100ms CI/pre-commit scans
 }
 
 // Scan runs compiler escape analysis, struct padding analysis, and AST/type
@@ -56,9 +57,11 @@ func Scan(ctx context.Context, opts ScanOptions) (*model.ScanReport, error) {
 		loadErr    error
 	)
 
-	wg.Go(func() {
-		escapes, escapeErrs = AnalyzeEscapes(ctx, absDir, pattern, snippets)
-	})
+	if !opts.Fast {
+		wg.Go(func() {
+			escapes, escapeErrs = AnalyzeEscapes(ctx, absDir, pattern, snippets)
+		})
+	}
 
 	wg.Go(func() {
 		cfg := &packages.Config{

@@ -1,81 +1,179 @@
 # godori (고도리)
 
-> **Go + 도리(道理)** : Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
-> **고도리 (3마리 새)** : ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 스폰 · 누수 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다!
+[![Go Version](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)](https://go.dev/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+[![GDG DevFest 2026](https://img.shields.io/badge/GDG_DevFest-2026-4285F4?logo=google&logoColor=white)](./slides/README.md)
 
-Go 1.27 기반의 **메모리 · 고루틴 통합 분석 도구 (CLI + TUI + Antigravity Agent Skill)** 입니다.  
-별도의 코드 수정 없이 기존 Go 프로젝트(`go.mod` 디렉토리)를 바로 스캔해 **힙 이스케이프, Struct 패딩 & 8B 메모리 블록, 고루틴 스폰/누수 위험, 벤치마크 할당량, 실시간 `pprof` 및 Go 1.27 `goroutineleak`** 까지 한 번에 분석할 수 있습니다.
+> **Go + 도리(道理)**: Go 메모리와 고루틴이 돌아가는 도리를 꿰뚫어 보는 분석 도구  
+> **고도리 (3마리 새)**: ① 힙 이스케이프 · 8B 메모리 블록 ② 고루틴 누수 · OOM 위험 ③ 런타임 `pprof` · `goroutineleak` 3가지를 한 번에 잡습니다.
 
-## 주요 기능
+`godori` is a **zero-intrusion, single-binary Go 1.27 memory & goroutine analyzer** (CLI + Bubble Tea TUI + Antigravity Agent Skill). Point it at any `go.mod` directory or live `pprof` endpoint without modifying application code to diagnose heap escapes, struct padding waste, goroutine leaks, container OOM risks, and benchmark allocations.
 
-1. **프로젝트 즉시 스캔 (`scan`, `escape`, `padding`, `goroutines`)**
-   - **Heap Escape Analysis**: `go build -gcflags="-m=2"` 결과를 파싱해 `interface-boxing`, `pointer-return`, `closure-capture`, `dynamic-size`, `moved-to-heap` 등으로 분류하고 소스 코드 스니펫과 함께 표시
-   - **Struct Padding Analyzer**: `go/types` 기반으로 모든 Struct의 현재 바이트 크기·오프셋과 필드 재정렬 시 절감 가능한 바이트/비율 계산
-   - **Goroutine & Memory Static Risks**:
-     - `GOROUTINE_UNBOUNDED_LOOP`: 루프 내 제한(semaphore/errgroup) 없는 `go` 호출
-     - `GOROUTINE_NO_CANCEL`: `context.Context` / `done` 신호 없는 무한 루프·블로킹 고루틴
-     - `GOROUTINE_MISSING_CANCEL`: `context.WithCancel`/`WithTimeout` 반환 `cancel` 누락
-     - `GOROUTINE_WG_ADD_IN_GO`: 고루틴 내부 `wg.Add` 레이스 위험
-     - `MEMORY_TIME_AFTER_IN_LOOP`, `MEMORY_DEFER_IN_LOOP`, `RESOURCE_UNCLOSED_TICKER`, `MEMORY_LOOP_STRING_CONCAT`, `MEMORY_LOOP_SLICE_APPEND_NO_CAP`
-     - **OOM & Retention Risks**: `MEMORY_UNBOUNDED_READALL`, `RESOURCE_UNCLOSED_HTTP_BODY`, `MEMORY_UNBOUNDED_MAP_GROWTH`, `MEMORY_SUBSLICE_RETENTION`, `OOM_MISSING_MEMLIMIT`
-2. **벤치마크 & 프로파일 실행 (`bench`)**
-   - `go test -bench -benchmem -memprofile` 실행 후 `alloc_space` / `alloc_objects` 상위 함수 추출
-3. **실시간/오프라인 `pprof` + OOM 리스크 조기 경보 (`pprof`)**
-   - `heap` + `goroutine?debug=2` 스택 클러스터링 + Go 1.27 내장 `goroutineleak` 자동 감지
-   - `--diff 3s` 옵션으로 시간차 스냅샷 비교(증가하는 힙/고루틴 추적)
-   - `--mem-limit 512MiB`, `--gc` 옵션으로 `GCCPUFraction`·메모리 사용률(%)·OOM 예상 도달 시간(ETA) 평가
-4. **CI/배포 방지 게이트 (`--fail-on`, `--fail-on-leak`, `--max-goroutines`, `--max-heap-mb`)**
-   - 임계값 초과 시 exit code `3` 반환으로 OOM/누수 위험 코드 머지 차단
-4. **인터랙티브 TUI (`tui`)**
-   - `Bubble Tea` + `Lip Gloss` 기반 5탭 대시보드(Overview / Escapes / Padding / Goroutines / Bench) 및 실시간 `--pprof` 모니터링 모드
-5. **Antigravity Agent Skill (`.agents/skills/go-memory-goroutine-analyzer/`)**
-   - AI 에이전트가 `--format json` 결과를 읽어 우선순위를 판단하고 코드 수정 후 Before/After를 검증하는 워크플로 포함
+---
 
-## 빌드 및 실행
+## Why `godori`?
 
-```bash
-# 빌드 또는 전역 설치
-go build -o ./bin/godori ./cmd/godori
-# 또는: go install github.com/JAICHANGPARK/godori/cmd/godori@latest
+| Capability | `go tool pprof` | `golangci-lint` / `fieldalignment` | `uber-go/goleak` | **`godori`** |
+| :--- | :---: | :---: | :---: | :---: |
+| Zero-intrusion project scan (`go.mod` dir) | - | Yes | - | **Yes** |
+| 8-byte Struct Memory Block diagram (Before/After) | - | Text warning only | - | **Yes (CLI + TUI)** |
+| Compiler `-gcflags="-m=2"` deduplication & classification | - | - | - | **Yes** |
+| Goroutine spawn map (`go`, `wg.Go`, `errgroup.Go`) | - | Partial | Runtime only | **Yes** |
+| Cloud OOM static rules (`ReadAll`, `GOMEMLIMIT`, HTTP body) | - | Partial | - | **Yes (14 rules)** |
+| Go 1.27 `goroutineleak` + `MemStats` arena + OOM ETA | Manual | - | Test-only | **Yes** |
+| AI-native JSON (`encoding/json/v2`) & Agent Skill | - | - | - | **Yes** |
+| Lightweight CI mode (`--fast`, `-tags notui`, exit gates) | - | Yes | - | **Yes** |
 
-# 1) 내가 개발한 Go 프로젝트 바로 분석하기 (TUI / CLI / 파일 저장)
-./bin/godori tui /path/to/your-go-project
-./bin/godori scan /path/to/your-go-project --format md --out report.md
+---
 
-# 2) 샘플 프로젝트 전체 스캔 (Text / JSON / Markdown)
-./bin/godori scan ./examples/leaky-app
-./bin/godori scan ./examples/leaky-app --format json
-./bin/godori scan ./examples/leaky-app --format md
+## Visual Output Previews
 
-# 2) 벤치마크 + pprof 메모리 프로파일
-./bin/godori bench ./examples/leaky-app
+### 1. 8-Byte Struct Memory Blocks (`godori padding`)
 
-# 3) 인터랙티브 TUI (프로젝트 모드)
-./bin/godori tui ./examples/leaky-app
-
-# 4) 실시간 pprof 서버 데모 + 분석
-(cd examples/leaky-app && go run . --serve :6060)
-# 다른 터미널에서:
-./bin/godori pprof http://localhost:6060 --diff 2s
-./bin/godori tui --pprof http://localhost:6060
+```text
+BadEvent                     memory.go:10  72B -> 48B (save 24B / 33.3%)
+Current Memory Blocks:
+  0x00 | [F0][..][..][..][..][..][..][..] | Active(1B) + 7B pad
+  0x08 | [F1][F1][F1][F1][F1][F1][F1][F1] | ID(8B)
+  0x10 | [F2][..][..][..][..][..][..][..] | Flag(1B) + 7B pad
+  0x18 | [F3][F3][F3][F3][F3][F3][F3][F3] | Timestamp(8B)
+  0x20 | [F4][..][..][..][..][..][..][..] | Code(1B) + 7B pad
+Optimal Memory Blocks:
+  0x28 | [F3][F4][F5][F6][..][..][..][..] | Active(1B) + Flag(1B) + Code(1B) + Retry(1B) + 4B pad
 ```
 
-## 테스트
+### 2. Cloud OOM Risk, Runtime Arena & Size Classes (`godori pprof --diff --mem-limit`)
 
-```bash
-go vet ./...
-go test -race -v ./...
+```text
+Confirmed goroutineleak groups: 3 [chan receive (leaked)] main.spawnLeakedGoroutine.func1()
+
+=== Go Runtime Memory Blocks (MemStats) ===
+  HeapSys [████████████▓▓▓▓░░░░░░░░░░░░░░] 7.8 MB
+  Legend: █ HeapAlloc  ▓ SpanOverhead  ░ HeapIdle
+  HeapAlloc: 3.6 MB | HeapInuse: 4.9 MB | HeapIdle: 2.9 MB | NumGC: 4
+
+=== Heap Object Block Size Classes ===
+  <=64B (tiny/small)   ███████████░░░░░░░░░░░░░  48.7%  299.01 MB (9462057 objs)
+  65B-4KB (medium)     ████████████░░░░░░░░░░░░  51.2%  314.04 MB (2561327 objs)
 ```
 
-## 포함된 예제 프로젝트 (`examples/`)
+---
 
-| 예제 | 설명 | 실행 예시 |
+## Installation
+
+```bash
+# Install latest CLI + TUI
+go install -trimpath -ldflags="-s -w" github.com/JAICHANGPARK/godori/cmd/godori@latest
+
+# Or build from source
+make build        # Full CLI + Bubble Tea TUI (./bin/godori)
+make build-lite   # Headless lightweight CLI without TUI deps (./bin/godori-lite)
+make install      # Install stripped binary to $GOPATH/bin
+```
+
+---
+
+## Quick Start & CLI Reference
+
+```bash
+# 1. Full project scan (escapes + 8B padding blocks + 14 static rules)
+godori scan /path/to/your-go-project
+
+# 2. Ultra-fast CI / pre-commit scan (skips compiler build, ~50-80ms)
+godori scan /path/to/your-go-project --fast --fail-on high
+
+# 3. Export Markdown or JSON report to file
+godori scan ./examples/leaky-app --format md --out report.md
+godori scan ./examples/leaky-app --format json
+
+# 4. Inspect 8-byte struct memory blocks & benchmarks
+godori padding ./examples/leaky-app
+godori bench ./examples/stream-pipeline
+
+# 5. Launch interactive 5-tab Bubble Tea TUI
+godori tui ./examples/leaky-app
+```
+
+---
+
+## Cloud & Kubernetes OOM Debugging Playbook
+
+When debugging a Pod approaching `OOMKilled` (exit code 137):
+
+```bash
+# Forward pprof port from your Kubernetes pod
+kubectl port-forward pod/my-api-7d9f8 6060:6060
+
+# Run live diff with container memory limit, forced GC, and CI/alerting gate
+godori pprof http://localhost:6060 --diff 5s --gc --mem-limit 512MiB --fail-on-leak
+
+# Or watch live memory blocks, goroutine clusters, and OOM headroom in TUI
+godori tui --pprof http://localhost:6060 --mem-limit 512MiB --gc
+```
+
+`godori` checks:
+- **Container `GOMEMLIMIT` readiness** (`OOM_MISSING_MEMLIMIT` static check across `go.mod`, `Dockerfile`, `*.yaml`, `debug.SetMemoryLimit`, `automemlimit`).
+- **Heap growth rate & Estimated Time to OOM** (`--diff` + `--mem-limit`).
+- **Confirmed `goroutineleak` clusters** via Go 1.27's native runtime leak detector.
+- **Unbounded allocations** (`io.ReadAll`, unclosed `http.Response.Body`, unbounded global `map` caches, sub-slice backing array retention).
+
+---
+
+## Static Detection Rules (14 Rules)
+
+| Severity | Rule ID | Category | Description & Recommended Fix |
+| :--- | :--- | :--- | :--- |
+| **HIGH** | `GOROUTINE_UNBOUNDED_LOOP` | `goroutine` | Unbounded `go` inside loop -> bound with semaphore channel or `errgroup.SetLimit` |
+| **HIGH** | `GOROUTINE_NO_CANCEL` | `goroutine` | Infinite loop / channel wait without `ctx` or `done` -> select on `<-ctx.Done()` |
+| **HIGH** | `GOROUTINE_MISSING_CANCEL` | `goroutine` | Discarded `context.WithCancel`/`WithTimeout` cancel -> `defer cancel()` |
+| **HIGH** | `GOROUTINE_WG_ADD_IN_GO` | `goroutine` | `wg.Add(1)` inside `go func()` race -> call before `go` or use `wg.Go()` |
+| **HIGH** | `MEMORY_TIME_AFTER_IN_LOOP` | `memory` | `time.After` inside loop -> reuse `time.NewTimer` with `Reset` |
+| **HIGH** | `MEMORY_UNBOUNDED_READALL` | `memory` | Unbounded `io.ReadAll` -> wrap with `http.MaxBytesReader` or `io.LimitReader` |
+| **HIGH** | `RESOURCE_UNCLOSED_HTTP_BODY` | `resource` | `resp.Body` not closed -> `defer resp.Body.Close()` |
+| **MED** | `OOM_MISSING_MEMLIMIT` | `memory` | Containerized Go service without `GOMEMLIMIT` / `SetMemoryLimit` |
+| **MED** | `MEMORY_UNBOUNDED_MAP_GROWTH` | `memory` | Global/long-lived map written without `delete`/`clear`/eviction cap |
+| **MED** | `MEMORY_DEFER_IN_LOOP` | `resource` | `defer` inside loop -> extract iteration to helper function |
+| **MED** | `RESOURCE_UNCLOSED_TICKER` | `resource` | `time.NewTicker` without `Stop()` -> `defer ticker.Stop()` |
+| **LOW** | `MEMORY_SUBSLICE_RETENTION` | `memory` | Returning sub-slice of large `ReadAll`/`ReadFile` buffer -> `bytes.Clone` |
+| **LOW** | `MEMORY_LOOP_STRING_CONCAT` | `memory` | String `+=` inside loop -> `strings.Builder` with `Grow` |
+| **LOW** | `MEMORY_LOOP_SLICE_APPEND_NO_CAP` | `memory` | Zero-cap slice `append` in loop -> `make([]T, 0, n)` |
+
+---
+
+## Antigravity Agent Skill
+
+The repository includes a ready-to-use Antigravity Agent Skill at [`.agents/skills/go-memory-goroutine-analyzer/`](./.agents/skills/go-memory-goroutine-analyzer/SKILL.md):
+
+1. Runs `run-godori.sh scan <dir> --format json` (and `bench` / `pprof --diff --mem-limit`).
+2. Triages confirmed `goroutineleak`, `critical` OOM risks, and `high` findings first.
+3. Applies idiomatic fixes using [`references/patterns.md`](./.agents/skills/go-memory-goroutine-analyzer/references/patterns.md).
+4. Re-runs `godori` and reports a Before vs After comparison.
+
+---
+
+## Example Projects (`examples/`)
+
+| Example | Description | Command |
 | :--- | :--- | :--- |
-| `examples/leaky-app` | 단일 패키지 종합 누수/이스케이프/패딩 + `--serve :6060` 라이브 `pprof` | `./bin/godori scan ./examples/leaky-app` |
-| `examples/http-api-service` | 멀티 패키지(`cache`, `handler`, `worker`, `cmd/server`) 웹 API 안티패턴 | `./bin/godori scan ./examples/http-api-service` |
-| `examples/stream-pipeline` | 클로저/인터페이스 박싱/슬라이스 미할당/팬아웃 고루틴 병목 예제 | `./bin/godori bench ./examples/stream-pipeline` |
-| `examples/clean-service` | Go 1.27 모범 사례(`wg.Go`, 세마포어, `NewTimer`, Struct 정렬) — 0건 경고 검증 | `./bin/godori scan ./examples/clean-service` |
+| `examples/leaky-app` | Single-package leaks, escapes, padding + `--serve :6060` live `pprof` | `godori scan ./examples/leaky-app` |
+| `examples/http-api-service` | Multi-package web API (`cache`, `handler`, `worker`, `cmd/server`) | `godori scan ./examples/http-api-service` |
+| `examples/stream-pipeline` | Library-only module with closure/boxing/fan-out bottlenecks | `godori bench ./examples/stream-pipeline` |
+| `examples/clean-service` | Go 1.27 best-practice reference (`0` findings, `0` padding issues) | `godori scan ./examples/clean-service` |
 
-## 발표 자료 (`slides/`)
+---
 
-GDG DevFest 2026 공식 템플릿 기반으로 제작된 발표 슬라이드가 [slides/README.md](./slides/README.md)에 정리되어 있으며, 오프라인 PDF/PPTX 및 Google Slides 링크를 제공합니다.
+## DevFest 2026 Presentation Slides (`slides/`)
+
+Official GDG DevFest 2026 template presentation deck:
+- **Slides & Notes**: [slides/README.md](./slides/README.md)
+- **Offline Exports**: [godori-devfest-2026.pdf](./slides/godori-devfest-2026.pdf) | [godori-devfest-2026.pptx](./slides/godori-devfest-2026.pptx)
+
+## Development & Contributing
+
+```bash
+make test         # go vet ./... && go test -race ./...
+make build        # stripped ./bin/godori
+make build-lite   # headless ./bin/godori-lite (-tags notui)
+```
+
+Contributions, issues, and PRs are welcome. Licensed under the [MIT License](./LICENSE).
