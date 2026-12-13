@@ -1,0 +1,6 @@
+bin/
+*.pprof
+*.out
+.cache/
+
+*.test
